@@ -1,6 +1,7 @@
 import type { Node as ProseNode, Schema } from '@milkdown/kit/prose/model';
 import { Transform } from '@milkdown/kit/prose/transform';
 import type { MarkdownCodec } from '@voex/editor-schema';
+import { INLINE_LATEX } from '@voex/editor-schema/inline-latex';
 import { normalizeHexColor } from '@voex/editor-schema/text-color';
 import { normalizeFontSize } from '@voex/editor-schema/font-size';
 import { FONT_FAMILIES, normalizeFontFamily } from '@voex/editor-schema/font-catalog';
@@ -99,6 +100,80 @@ function components(doc: ProseNode) {
     if (node.type.name === 'image') images.push({ node, pos });
   });
   return { images, cardLists };
+}
+
+const FOOTNOTE_REFERENCE = 'footnote_reference';
+const FOOTNOTE_DEFINITION = 'footnote_definition';
+
+function inlineFormulas(doc: ProseNode) {
+  const formulas: LocatedNode[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === INLINE_LATEX) formulas.push({ node, pos });
+  });
+  return formulas;
+}
+
+// Markdown identifiers are case-insensitive and collapse consecutive whitespace.
+// Markdown 标识不区分大小写，并折叠连续空白。
+function footnoteLabel(value: unknown) {
+  return String(value ?? '')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .toUpperCase();
+}
+
+interface FootnoteItem {
+  label: string;
+  number: number | null;
+  references: number;
+  hasDefinition: boolean;
+  text: string;
+}
+
+function footnotes(doc: ProseNode) {
+  const definitions = new Map<string, { label: string; text: string }>();
+  doc.descendants((node) => {
+    if (node.type.name !== FOOTNOTE_DEFINITION) return;
+    const key = footnoteLabel(node.attrs.label);
+    if (!key || definitions.has(key)) return;
+    definitions.set(key, {
+      label: String(node.attrs.label),
+      text: node.textBetween(0, node.content.size, '\n'),
+    });
+  });
+  const notes: FootnoteItem[] = [];
+  const byKey = new Map<string, FootnoteItem>();
+  let number = 0;
+  doc.descendants((node) => {
+    if (node.type.name !== FOOTNOTE_REFERENCE) return;
+    const key = footnoteLabel(node.attrs.label);
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.references += 1;
+      return;
+    }
+    const definition = definitions.get(key);
+    const note: FootnoteItem = {
+      label: String(node.attrs.label),
+      number: ++number,
+      references: 1,
+      hasDefinition: Boolean(definition),
+      text: definition?.text ?? '',
+    };
+    byKey.set(key, note);
+    notes.push(note);
+  });
+  for (const [key, definition] of definitions) {
+    if (byKey.has(key)) continue;
+    notes.push({
+      label: definition.label,
+      number: null,
+      references: 0,
+      hasDefinition: true,
+      text: definition.text,
+    });
+  }
+  return notes;
 }
 
 function numbered<T>(items: T[], index: number, label: string): T {
@@ -270,14 +345,28 @@ export function registerRichEditorTools(registry: AgentToolRegistry, draft: Agen
     {
       name: 'read_editor_components',
       description:
-        'List body images and card lists with their content, layout and one-based indices in the latest draft. Refresh after content changes. The images collection excludes card images, whose size is shared by the entire list.',
+        'List body images, card lists, inline formulas and footnotes with their content, layout and one-based indices in the latest draft. Refresh after content changes. The images collection excludes card images, whose size is shared by the entire list.',
       parameters: schema(fileKeyProperty, []),
       execute: async (input, context) => {
         const current = await load(input, context);
         const { images, cardLists } = components(current.doc);
+        const formulas = inlineFormulas(current.doc);
+        const notes = footnotes(current.doc);
         return {
           file_key: current.fileKey,
           components_version: componentVersion(current),
+          inline_formulas: formulas.map(({ node }, index) => ({
+            formula_index: index + 1,
+            code: node.attrs.code,
+          })),
+          footnotes: notes.map((note, index) => ({
+            footnote_index: index + 1,
+            label: note.label,
+            number: note.number,
+            reference_count: note.references,
+            has_definition: note.hasDefinition,
+            text: note.text,
+          })),
           images: images.map(({ node }, index) => ({
             image_index: index + 1,
             reusable_in_card: Boolean(safeCardImage(node.attrs.src)),

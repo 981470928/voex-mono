@@ -1,3 +1,4 @@
+import { validInlineLatex } from '@voex/editor-schema/inline-latex';
 import { DocumentContext } from './document-context';
 import { registerRichEditorTools } from './rich-editor-tools';
 import { AgentToolRegistry } from './registry';
@@ -18,6 +19,23 @@ const keyProperty = {
 };
 const key = (input: Record<string, unknown>) =>
   typeof input.file_key === 'string' ? input.file_key : undefined;
+
+// Choose the smallest unused numeric label so generated Markdown stays readable.
+// 选择最小的未使用数字标签，让生成的 Markdown 更易读。
+function nextFootnoteLabel(markdown: string) {
+  const used = new Set<string>();
+  for (const match of markdown.matchAll(/\[\^([^\]\s]+)\]/g)) used.add(match[1]!.toUpperCase());
+  let label = 1;
+  while (used.has(String(label))) label += 1;
+  return String(label);
+}
+
+// GFM definitions continue on indented lines. / GFM 脚注定义的续行需要缩进。
+function footnoteDefinition(label: string, content: string) {
+  const lines = content.trim().replace(/\r\n?/g, '\n').split('\n');
+  const body = lines.map((line, index) => (index === 0 ? line : `    ${line}`)).join('\n');
+  return `[^${label}]: ${body}`;
+}
 
 export function registerEditorTools(
   registry: AgentToolRegistry,
@@ -61,39 +79,67 @@ export function registerEditorTools(
     {
       name: 'insert_special',
       description:
-        'Insert an emoji, LaTeX formula or Mermaid diagram directly into the draft. Append when after is omitted.',
+        'Insert an emoji, block LaTeX formula, inline LaTeX formula, footnote or Mermaid diagram directly into the draft. Append when after is omitted. A footnote also appends its definition at the end of the draft.',
       parameters: schema(
         {
           ...keyProperty,
-          kind: { type: 'string', enum: ['emoji', 'latex', 'mermaid'] },
-          content: string('Unicode emoji, raw LaTeX or Mermaid source without code fences.'),
-          after: string('Optional unique Markdown fragment to insert after.'),
+          kind: {
+            type: 'string',
+            enum: ['emoji', 'latex', 'inline_latex', 'footnote', 'mermaid'],
+          },
+          content: string(
+            'Unicode emoji, raw LaTeX without dollar signs, one-line inline LaTeX, footnote text or Mermaid source without code fences.'
+          ),
+          after: string(
+            'Optional unique Markdown fragment to insert after. Footnote definitions are appended at the end.'
+          ),
         },
         ['kind', 'content']
       ),
       execute: (input) => {
         const content = String(input.content);
         if (!content.trim()) throw new Error('The inserted content cannot be empty.');
+        const fileKey = key(input);
+        const current = draft.read(fileKey);
         let fragment = content;
+        let trailing = '';
         if (input.kind === 'latex')
           fragment = `[${JSON.stringify({ color: /^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(formulaColor) ? formulaColor : '#333333', height: 160, size: 32 })}]latex(${JSON.stringify(content)})`;
-        if (input.kind === 'mermaid') {
+        else if (input.kind === 'inline_latex') {
+          if (!validInlineLatex(content))
+            throw new Error(
+              'Inline LaTeX must stay on one line without dollar signs, backticks or leading/trailing spaces.'
+            );
+          fragment = `$${content}$`;
+        } else if (input.kind === 'footnote') {
+          const label = nextFootnoteLabel(current);
+          fragment = `[^${label}]`;
+          trailing = `\n\n${footnoteDefinition(label, content)}`;
+        } else if (input.kind === 'mermaid') {
           const fence = '`'.repeat(
             Math.max(3, ...Array.from(content.matchAll(/`+/g), (match) => match[0].length + 1))
           );
           fragment = `${fence}mermaid\n${content}\n${fence}`;
         }
-        const separator = input.kind === 'emoji' ? ' ' : '\n\n';
-        if (typeof input.after === 'string' && input.after)
-          return draft.replace(
-            input.after,
-            `${input.after}${separator}${fragment}${separator}`,
-            key(input)
-          );
-        return draft.write(
-          `${draft.read(key(input)).trimEnd()}${separator}${fragment}\n`,
-          key(input)
-        );
+        // Inline kinds attach to surrounding text; block kinds stay in their own paragraph.
+        // 行内类型紧贴上下文，块级类型独立成段。
+        const inlineSeparator =
+          input.kind === 'footnote'
+            ? ''
+            : input.kind === 'latex' || input.kind === 'mermaid'
+              ? '\n\n'
+              : ' ';
+        const appendSeparator = input.kind === 'emoji' ? ' ' : '\n\n';
+        const result =
+          typeof input.after === 'string' && input.after
+            ? draft.replace(
+                input.after,
+                `${input.after}${inlineSeparator}${fragment}${inlineSeparator}`,
+                fileKey
+              )
+            : draft.write(`${current.trimEnd()}${appendSeparator}${fragment}\n`, fileKey);
+        if (!trailing) return result;
+        return draft.write(`${draft.read(fileKey).trimEnd()}${trailing}\n`, fileKey);
       },
     },
   ];

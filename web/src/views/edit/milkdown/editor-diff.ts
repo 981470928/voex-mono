@@ -28,6 +28,7 @@ export function createEditorDiffPreview() {
           'code_block',
           CARD_LIST,
           KANBAN,
+          'footnote_definition',
           ATTACHMENT_NODE_ID,
           LATEX_NODE_ID,
           MERMAID_NODE_ID,
