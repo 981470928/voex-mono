@@ -82,8 +82,9 @@ func (s *Service) insertTeam(db *gorm.DB, userID, name string, personal bool) in
 		kind, personalOwner = "personal", userID
 	}
 	for attempt := 0; attempt < 8; attempt++ {
+		teamKey := shared.PublicKey()
 		id, err := repository.TeamInsert(db, shared.Row{
-			"team_key": shared.PublicKey(), "team_code": teamNumber(), "name": name,
+			"team_key": teamKey, "team_code": teamNumber(), "name": name,
 			"kind": kind, "owner_id": userID, "personal_owner_id": personalOwner,
 			"privileges": `{"mode":"members"}`,
 		})
@@ -100,6 +101,15 @@ func (s *Service) insertTeam(db *gorm.DB, userID, name string, personal bool) in
 			continue
 		}
 		repository.TeamInsertMember(db, id, userID, false)
+		if personal {
+			team := shared.Row{"team_key": teamKey, "name": name, "kind": kind}
+			writeNotice(db, userID, "你已成为 {{team}} 的所有者。 {{link}}", shared.Row{
+				"team": noticeTeam(team),
+				"link": shared.Row{
+					"kind": "link", "target": "teams", "team_key": teamKey, "label": "查看团队",
+				},
+			})
+		}
 		return id
 	}
 	panic("Unable to allocate unique team identifier")
@@ -172,7 +182,10 @@ func (s *Service) CreateTeam(ctx context.Context, value any) shared.Row {
 			shared.Fail(http.StatusBadRequest, shared.MaxCharactersMessage("团队名称", 128))
 		}
 		id := s.insertTeam(db, shared.String(identity.User(ctx)["id"]), name, false)
-		return s.getTeam(db, ctx, shared.String(repository.TeamByID(db, id)["team_key"]))
+		team := s.getTeam(db, ctx, shared.String(repository.TeamByID(db, id)["team_key"]))
+		message := "你已创建 {{team}} 并成为所有者。"
+		notifyTeamPermission(db, ctx, shared.String(team["owner_id"]), team, message, true)
+		return team
 	}).(shared.Row)
 }
 
@@ -212,6 +225,14 @@ func (s *Service) DeleteTeam(ctx context.Context, key string) {
 			shared.Fail(http.StatusConflict, shared.MsgTeamProjectsNotEmpty)
 		}
 		repository.TeamDelete(db, team["id"])
+		notifyTeamPermission(
+			db,
+			ctx,
+			shared.String(team["owner_id"]),
+			team,
+			"你已解散 {{team}}，团队权限已结束。",
+			false,
+		)
 		return nil
 	})
 }
@@ -231,6 +252,15 @@ func (s *Service) TransferTeam(ctx context.Context, key string, value any) {
 		}
 		repository.TeamMemberRole(db, team["id"], shared.String(team["owner_id"]), "admin")
 		repository.TeamChangeOwner(db, team["id"], userID)
+		notifyTeamPermission(db, ctx, userID, team, "{{actor}} 已将 {{team}} 转让给你，你现在是所有者。", true)
+		notifyTeamPermission(
+			db,
+			ctx,
+			shared.String(team["owner_id"]),
+			team,
+			"你已转让 {{team}}，你的角色已变为管理员。",
+			true,
+		)
 		return nil
 	})
 }
@@ -262,10 +292,19 @@ func (s *Service) UpdateTeamMember(ctx context.Context, key, userID string, valu
 				shared.MustBeMessage("角色", shared.MsgTeamRoleOptions),
 			)
 		}
-		if repository.TeamMembership(db, team["id"], userID) == nil {
+		member := repository.TeamMembership(db, team["id"], userID)
+		if member == nil {
 			shared.Fail(http.StatusNotFound, shared.NotFoundMessage("成员"))
 		}
+		if shared.String(member["role"]) == role {
+			return nil
+		}
 		repository.TeamMemberRole(db, team["id"], userID, role)
+		message := "{{actor}} 将你在 {{team}} 的角色调整为普通成员。"
+		if role == "admin" {
+			message = "{{actor}} 将你设为 {{team}} 的管理员。"
+		}
+		notifyTeamPermission(db, ctx, userID, team, message, true)
 		return nil
 	})
 }
@@ -290,6 +329,11 @@ func (s *Service) RemoveTeamMember(ctx context.Context, key, userID string) {
 			shared.Fail(http.StatusForbidden, shared.MsgTeamMemberRemoveForbidden)
 		}
 		repository.TeamRemoveMember(db, team["id"], userID)
+		message := "{{actor}} 已将你移出 {{team}}。"
+		if actorID == userID {
+			message = "你已退出 {{team}}。"
+		}
+		notifyTeamPermission(db, ctx, userID, team, message, false)
 		return nil
 	})
 }
@@ -373,6 +417,15 @@ func (s *Service) RequestTeamJoin(ctx context.Context, b shared.Row) shared.Row 
 		} else {
 			repository.TeamInsertRequest(db, id, teamID, userID, message)
 		}
+		template := "{{actor}} 申请加入 {{team}}。 {{link}}"
+		writeNotice(db, shared.String(team["owner_id"]), template, shared.Row{
+			"actor": noticePerson(user),
+			"team":  noticeTeam(team),
+			"link": shared.Row{
+				"kind": "link", "target": "teams", "team_key": team["team_key"],
+				"tab": "requests", "label": "审核入队申请",
+			},
+		})
 		return teamRequestResult(db, id)
 	}).(shared.Row)
 }
@@ -415,8 +468,12 @@ func (s *Service) ReviewTeamJoinRequest(ctx context.Context, key, id string, val
 			}
 			shared.Fail(http.StatusConflict, shared.MsgTeamJoinAlreadyReviewed)
 		}
+		applicant := shared.String(request["user_id"])
 		if status == "approved" {
-			repository.TeamInsertMember(db, team["id"], shared.String(request["user_id"]), true)
+			repository.TeamInsertMember(db, team["id"], applicant, true)
+			notifyTeamPermission(db, ctx, applicant, team, "{{actor}} 已通过你的申请，你已加入 {{team}}。", true)
+		} else {
+			notifyTeamPermission(db, ctx, applicant, team, "{{actor}} 未通过你加入 {{team}} 的申请。", false)
 		}
 		repository.TeamReviewRequest(
 			db,

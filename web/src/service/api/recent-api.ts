@@ -4,6 +4,7 @@ import type { SharedFile } from './share-api';
 import type { DownloadOptions } from './upload-api';
 
 export interface RecentFile {
+  cover_hash?: string;
   file_key: string;
   file_name: string;
   viewed_at: string;

@@ -143,7 +143,7 @@
           :disabled="applying || running || pending.has('review')"
           @click="openReview(message.review)"
         >
-          {{ message.review.status === 'applied' ? '查看已应用修改' : '审阅修改' }}
+          {{ message.review.status === 'applied' ? '查看审阅结果' : '审阅修改' }}
           · {{ message.review.fileCount }} 个文件
         </button>
       </article>
@@ -343,6 +343,8 @@ import type {
   DocumentSnapshot,
   ReviewSnapshot,
   ReviewSummary,
+  ReviewDetail,
+  ReviewDecisions,
 } from '@/agent/types';
 import './ai.styl';
 
@@ -424,7 +426,8 @@ const uploadBusy = computed(() =>
   draftAttachments.value.some((item) => item.status === 'uploading')
 );
 const running = ref(false);
-const review = ref<ReviewSnapshot | null>(null);
+const review = ref<ReviewDetail | null>(null);
+const reviewDrafts = new Map<string, ReviewDecisions>();
 const applying = ref(false);
 const activeTurnId = ref('');
 const thinkingTurnId = ref('');
@@ -517,6 +520,10 @@ useDialog(ModalType.AI_REVIEW_DIALOG, {
     review: review.value,
     applying: applying.value,
     canApply: props.canWrite && !props.busy && !running.value,
+    initialDecisions: review.value ? reviewDrafts.get(review.value.id) : undefined,
+    onDecide: (id: string, decisions: ReviewDecisions) => {
+      if (review.value?.id === id) reviewDrafts.set(id, decisions);
+    },
     onApply: applyReview,
   }),
   onClose: closeReview,
@@ -957,6 +964,8 @@ async function openReview(summary: ReviewSummary) {
       notice.close();
       return;
     }
+    if (!Array.isArray(snapshot.parts) || snapshot.parts.length !== snapshot.changes.length)
+      throw new Error('服务端尚未提供逐处审阅，请更新服务后重试');
     for (const change of snapshot.changes) Object.freeze(change);
     Object.freeze(snapshot.changes);
     if (snapshot.status === 'applied') agentStore.markApplied(snapshot.id);
@@ -1171,15 +1180,22 @@ async function retryMessage(message: ChatMessage) {
   }
 }
 
-async function applyReview() {
+async function applyReview(candidate: ReviewSnapshot) {
   const snapshot = review.value;
-  if (!snapshot || snapshot.status === 'applied' || applying.value || running.value) return;
+  if (
+    !snapshot ||
+    candidate.id !== snapshot.id ||
+    snapshot.status === 'applied' ||
+    applying.value ||
+    running.value
+  )
+    return;
   applying.value = true;
   const user = authUser.value?.id;
   const current = captureContext(conversationId.value);
   const notice = messageBox.loading('正在应用并保存…', { key: 'apply' });
   try {
-    if (!(await props.apply(snapshot))) {
+    if (!(await props.apply(candidate))) {
       notice.close();
       return;
     }
@@ -1187,15 +1203,14 @@ async function applyReview() {
     if (current()) review.value = null;
     notice.close();
   } catch (cause) {
-    if (current())
-      notice.error(errorMessage(cause, '应用失败，修改建议已保留，可重试'), {
-        retry: snapshot.status === 'applied' ? undefined : applyReview,
-        actionLabel: '重试应用',
-      });
+    if (current()) notice.error(errorMessage(cause, '保存失败，请在审阅窗口重试'));
     else notice.close();
   } finally {
-    if (snapshot.status === 'applied' && user === authUser.value?.id)
+    if (candidate.status === 'applied' && user === authUser.value?.id) {
+      snapshot.status = 'applied';
+      reviewDrafts.delete(snapshot.id);
       agentStore.markApplied(snapshot.id);
+    }
     applying.value = false;
   }
 }
@@ -1203,6 +1218,7 @@ watch(
   () => props.documentKey,
   () => {
     messageBox.clear();
+    reviewDrafts.clear();
     cancelAttachmentUploads();
     attachmentError.value = '';
     stop();
@@ -1214,6 +1230,7 @@ watch(
   }
 );
 watch(conversationId, () => {
+  reviewDrafts.clear();
   attachmentError.value = '';
   messageBox.clear('review');
   messageBox.clear('apply');

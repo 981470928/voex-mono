@@ -102,6 +102,7 @@ const entries = computed<RecentEntry[]>(() =>
     const access = permission.recent(file);
     return {
       key: file.file_key,
+      coverHash: access.read ? file.cover_hash : undefined,
       kind: 'document',
       name: file.file_name,
       typeLabel: access.read ? (access.write ? '可编辑' : '只读') : '不可访问',
@@ -173,6 +174,7 @@ function applyDetails(details: FileDetails) {
       ? {
           ...file,
           file_name: details.file_name,
+          cover_hash: details.cover_hash,
           access: details.access,
           permissions: details.permissions,
           path: details.path,

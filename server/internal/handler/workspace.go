@@ -234,7 +234,13 @@ func (h *Handler) workspaceSetProjectPrivileges(c *gin.Context) {
 	key := shared.Key(c.Param("projectKey"), "项目标识")
 	c.JSON(
 		http.StatusOK,
-		h.Service.SetProjectPrivileges(c.Request.Context(), key, body["mode"], body["user_ids"]),
+		h.Service.SetProjectPrivileges(
+			c.Request.Context(),
+			key,
+			body["mode"],
+			body["user_ids"],
+			body["removed_user_ids"],
+		),
 	)
 }
 

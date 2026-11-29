@@ -268,6 +268,7 @@ const entries = computed<Entry[]>(() => {
       .filter((doc) => doc.folder_key === folderKey.value)
       .map((doc): Entry => ({
         key: doc.file_key,
+        coverHash: doc.cover_hash,
         kind: 'document',
         name: doc.file_name,
         typeLabel: '文件',

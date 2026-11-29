@@ -375,6 +375,13 @@ func (s *Service) GetAIReview(ctx context.Context, id string) shared.Row {
 		row, snapshot := s.storedAIReview(db, ctx, shared.String(identity.User(ctx)["id"]), id)
 		result := aiReviewSummary(row)
 		result["changes"] = snapshot.Changes
+		result["parts"] = aiReviewPlan(snapshot.Changes)
+		if result["status"] == "applied" {
+			record := repository.AIApplication(db, shared.String(identity.User(ctx)["id"]), id)
+			if record != nil {
+				result["accepted"] = readAIApplication(record).Accepted
+			}
+		}
 		return result
 	}).(shared.Row)
 }

@@ -14,6 +14,7 @@ import { columnResizingPluginKey, updateColumnsOnResize } from '@milkdown/kit/pr
 import { $view } from '@milkdown/kit/utils';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { editorIcon } from './editor-icon';
+import { createTableEditing } from './table-editing';
 import {
   applyTableWidths,
   fitTableWidths,
@@ -57,6 +58,7 @@ export function createEditorTables(options: {
   documentKey: () => string;
   collaborative?: () => boolean;
 }) {
+  const editing = createTableEditing(options.readonly);
   const refreshers = new Set<() => void>();
   const viewPlugin = $view(tableSchema.node, (ctx) => (node, view, getPos) => {
     class ResizableTableView extends TableNodeView {
@@ -299,7 +301,10 @@ export function createEditorTables(options: {
       refresh = () => {
         const readonly = options.readonly();
         this.dom.classList.toggle('readonly', readonly);
-        if (readonly) this.hideControls();
+        if (readonly) {
+          this.hideControls();
+          editing.closeFor(this.table);
+        }
         this.dom.querySelectorAll<HTMLButtonElement>('button').forEach((button) => {
           button.disabled = readonly;
         });
@@ -332,6 +337,7 @@ export function createEditorTables(options: {
         this.tableIndex = getTableIndex(view, getPos());
         // hover/选区 transaction 不重建视图，保留横向滚动和正在拖动的列宽预览。
         if (!nextNode.eq(this.node)) {
+          editing.closeFor(this.table);
           this.hideControls();
           this.node = nextNode;
           this.nodeRef.value = nextNode;
@@ -356,11 +362,21 @@ export function createEditorTables(options: {
         )
           return false;
         const target = event.target;
-        if (target instanceof Element && target.closest('a[href]')) return false;
+        if (target instanceof Element) {
+          if (target.closest('a[href]')) return false;
+          // Let ProseMirror place the caret and handle Shift/drag selection in editable cells.
+          if (
+            (event.type === 'pointerdown' || event.type === 'mousedown') &&
+            this.contentDOM.contains(target) &&
+            !target.closest('button')
+          )
+            return false;
+        }
         return super.stopEvent(event);
       }
 
       destroy() {
+        editing.closeFor(this.table);
         clearTimeout(this.hideTimer);
         this.events.abort();
         refreshers.delete(this.refresh);
@@ -378,9 +394,11 @@ export function createEditorTables(options: {
       ...tableBlock.filter((plugin) => plugin !== tableBlockView),
       viewPlugin,
     ],
+    menu: editing.menu,
     readonlyChanged: () => refreshers.forEach((refresh) => refresh()),
     configure(ctx: Ctx) {
       configureTables(ctx);
+      editing.configure(ctx);
       ctx.update(tableBlockConfig.key, (config) => ({
         ...config,
         renderButton: (action) => {

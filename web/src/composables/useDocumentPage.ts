@@ -322,6 +322,10 @@ export function useDocumentPage() {
       }
       review.status = 'applied';
       if (disposed || current !== generation || activeDocKey.value !== key) return true;
+      if (!review.changes.length) {
+        notification.show('审阅已完成，文档保持原样', 'success');
+        return true;
+      }
       // 后端已原子提交候选状态并切换 epoch，重新连接新的 Y.Doc。
       await loadDocument();
       notification.show('AI 修改已应用', 'success');

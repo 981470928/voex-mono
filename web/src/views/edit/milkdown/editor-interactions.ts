@@ -20,6 +20,7 @@ import { Fragment } from '@milkdown/kit/prose/model';
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 
+import { canInsertFootnote } from './editor-footnotes';
 import { CARD_LIST, CARD_ITEM, CARD_TEXT, type CardLayout } from './card-list-model';
 
 export interface EditorAction {
@@ -36,9 +37,12 @@ interface EditorInteractionOptions {
   readonly: () => boolean;
   allowAttachments?: () => boolean;
   onAttachment: () => void;
+  onFootnote: (ctx: Ctx) => void;
+  onComment?: () => void;
   onLink: () => void;
   onPexels: () => void;
   onCardList: (layout: CardLayout) => void;
+  onKanban: () => void;
   onColorToolbar?: (element: HTMLElement | null) => void;
   isColorMenuOpen?: () => boolean;
 }
@@ -137,8 +141,10 @@ export function createFormattingActions(onLink: () => void): EditorAction[] {
 
 function createSlashActions(
   onAttachment: () => void,
+  onFootnote: (ctx: Ctx) => void,
   onPexels: () => void,
-  onCardList: (layout: CardLayout) => void
+  onCardList: (layout: CardLayout) => void,
+  onKanban: () => void
 ): SlashAction[] {
   const action = (item: EditorAction, keywords: string, hint: string): SlashAction => ({
     ...item,
@@ -218,6 +224,7 @@ function createSlashActions(
       'table grid bg',
       '3 × 3 表格'
     ),
+    action({ id: 'kanban', label: '看板', text: '▥', run: onKanban }, 'kanban board kanbanrenwu kb 任务', '按列管理卡片'),
     ...(['horizontal', 'vertical'] as const).map((layout) =>
       action(
         {
@@ -229,6 +236,11 @@ function createSlashActions(
         `card cards layout 卡片 列表 kp ${layout}`,
         layout === 'horizontal' ? '每行最多 4 项，自动换行' : '左图右文，逐项排列'
       )
+    ),
+    action(
+      { id: 'footnote', label: '脚注', text: '[1]', enabled: canInsertFootnote, run: onFootnote },
+      'footnote jiaozhu jz',
+      '插入编号并填写文末说明'
     ),
     action(
       commandAction('divider', '分割线', '—', () => insertHrCommand.key),
@@ -395,6 +407,13 @@ export function createEditorInteractions(options: EditorInteractionOptions): {
           const element = createPopover(view, 'milkdown-editor__format', '选区格式');
           element.setAttribute('role', 'toolbar');
           const actions = createFormattingActions(options.onLink);
+          if (options.onComment)
+            actions.push({
+              id: 'comment',
+              label: '评论所选文字',
+              text: '评论',
+              run: options.onComment,
+            });
           const buttons = actions.map((action) => {
             const button = createButton(
               view.dom.ownerDocument,
@@ -555,8 +574,10 @@ export function createEditorInteractions(options: EditorInteractionOptions): {
           element.id = `milkdown-slash-${id}`;
           const actions = createSlashActions(
             options.onAttachment,
+            options.onFootnote,
             options.onPexels,
-            options.onCardList
+            options.onCardList,
+            options.onKanban
           ).filter(
             (action) => action.id !== 'attachment' || options.allowAttachments?.() !== false
           );

@@ -8,7 +8,8 @@
     "./*": "./src/*.ts"
   },
   "peerDependencies": {
-    "@milkdown/kit": "7.22.1",
+    "@milkdown/kit": "7.23.0",
+    "mdast-util-math": "3.0.0",
     "parse5": "7.3.0"
   }
 }

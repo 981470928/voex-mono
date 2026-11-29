@@ -72,6 +72,7 @@ const notification = useNotificationStore();
 const members = ref<TeamMember[]>([]);
 const mode = ref<ProjectPrivileges['mode']>('restricted');
 const selected = ref<string[]>([]);
+const savedMembers = ref<string[]>([]);
 const original = ref('');
 const loading = ref(false);
 const saving = ref(false);
@@ -105,6 +106,7 @@ async function load() {
     selected.value = (privileges.user_ids ?? []).filter((id) =>
       list.some((member) => member.user_id === id && member.role === 'member')
     );
+    savedMembers.value = [...selected.value];
     original.value = snapshot.value;
   } catch (cause) {
     if (!signal.aborted) loadError.value = errorMessage(cause, '项目权限加载失败');
@@ -143,7 +145,8 @@ async function save() {
       return;
     await setProjectPrivileges(props.project.project_key, {
       mode: mode.value,
-      user_ids: mode.value === 'restricted' ? selected.value : [],
+      user_ids: selected.value,
+      removed_user_ids: savedMembers.value.filter((id) => !selected.value.includes(id)),
     });
     if (!active) return;
     original.value = snapshot.value;

@@ -3,6 +3,7 @@ import { sanitizeLinkHref } from '@milkdown/kit/preset/commonmark';
 import { createMarkdownCodec, MAX_MARKDOWN_BYTES, type MarkdownCodec } from './index';
 import { parseAlignment, parseWidth, safeImageSource } from './images';
 import { readLatexAttrs } from './latex';
+import { boardEntries, boardLanes, KANBAN } from './kanban';
 import { normalizeHexColor } from './text-color';
 import { normalizeFontSize } from './font-size';
 import { normalizeFontFamily } from './font-catalog';
@@ -416,7 +417,30 @@ export function exportPortableMarkdown(
       alignment: null,
     });
   }
+  function withCaption(picture: ProseNode, caption: string): ProseNode[] {
+    const result = [picture];
+    if (caption) {
+      for (const line of caption.split('\n')) {
+        // GFM 表格会把普通 Markdown 换行折成空格，显式换行让图注在单元格中也位于图下。
+        result.push(schema.nodes.html!.create({ value: '<br>' }));
+        if (line) result.push(schema.text(line));
+      }
+    }
+    return result;
+  }
   const converted = mapTree(root, (node, children) => {
+    if (node.type.name === KANBAN) {
+      warningOnce(warnings, { code: 'kanban_layout', message: '看板已按列导出为标题与卡片清单' });
+      const blocks: ProseNode[] = [];
+      for (const lane of boardLanes(boardEntries(node))) {
+        blocks.push(schema.nodes.heading!.create({ level: 3 }, schema.text(lane.text)));
+        if (lane.cards.length) {
+          const cards = lane.cards.map(card => schema.nodes.list_item!.create(null, paragraph([schema.text(card.text)])));
+          blocks.push(schema.nodes.bullet_list!.create(null, cards));
+        }
+      }
+      return blocks.length ? blocks : [paragraph([])];
+    }
     if (node.type.name === 'voex_card_list') {
       warningOnce(warnings, { code: 'card_layout', message: '卡片已展开为图片和文字，布局未保留' });
       return children;
@@ -433,7 +457,7 @@ export function exportPortableMarkdown(
       return [
         paragraph(
           node.attrs.mime.toLowerCase().startsWith('image/')
-            ? [image(href, node.attrs.name)]
+            ? withCaption(image(href, node.attrs.name), node.attrs.caption)
             : [
                 schema.text(node.attrs.name || '附件', [
                   schema.marks.link!.create({ href, title: null }),
@@ -450,7 +474,10 @@ export function exportPortableMarkdown(
       return [paragraph([schema.nodes.html!.create({ value: '$$\n' + node.attrs.code + '\n$$' })])];
     }
     if (node.type.name === 'image') {
-      return [image(source(node.attrs.src), node.attrs.alt, node.attrs.title).mark(marks(node))];
+      const picture = image(source(node.attrs.src), node.attrs.alt, node.attrs.title).mark(
+        marks(node)
+      );
+      return withCaption(picture, node.attrs.caption);
     }
     if (node.type.name === 'html') {
       warningOnce(warnings, { code: 'raw_html', message: '原始 HTML 已作为源码文字导出' });

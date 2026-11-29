@@ -3,7 +3,10 @@ import type { Ctx } from '@milkdown/kit/ctx';
 import type { Node as ProseMirrorNode } from '@milkdown/kit/prose/model';
 import { NodeSelection, Plugin } from '@milkdown/kit/prose/state';
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
-import { $prose, $view } from '@milkdown/kit/utils';
+import { InputRule } from '@milkdown/kit/prose/inputrules';
+import { $inputRule, $prose, $view } from '@milkdown/kit/utils';
+import { nameToEmoji } from 'gemoji';
+import { insideMarkdownCode } from './markdown-input';
 import { getTwemojiUrl, type Emoji } from '@/constant/emoji';
 
 import { EMOJI_NODE_ID, getEmoji, createEmojiSchema } from '@voex/editor-schema/emoji';
@@ -63,6 +66,28 @@ function createEmojiView(initialNode: ProseMirrorNode): NodeView {
 
 export function createEmojiExtension() {
   const { remarkEmoji, emojiNode } = createEmojiSchema();
+  const shortcode = $inputRule(
+    (ctx) =>
+      new InputRule(
+        /(?<![\\\w:]):([a-z0-9_+-]+):$/i,
+        (state, match, start, end) => {
+          const name = match[1]!.toLowerCase();
+          if (!Object.hasOwn(nameToEmoji, name) || insideMarkdownCode(state, start, end))
+            return null;
+          const char = nameToEmoji[name]!;
+          const marks = state.storedMarks ?? state.selection.$from.marks();
+          const node = emojiNode.type(ctx).create({ char }, null, marks);
+          const $start = state.doc.resolve(start);
+          if (
+            !getEmoji(node) ||
+            !$start.parent.canReplaceWith($start.index(), $start.index(), node.type)
+          )
+            return state.tr.insertText(char, start, end);
+          return state.tr.replaceWith(start, end, node);
+        },
+        { inCodeMark: false }
+      )
+  );
   const emojiView = $view(emojiNode, () => createEmojiView);
   // 直接删除模型节点，避免浏览器在 contenteditable 图片旁原生删除时改写相邻文本。
   function deleteEmoji(view: EditorView, backward: boolean): boolean {
@@ -129,7 +154,7 @@ export function createEmojiExtension() {
       })
   );
   return {
-    plugins: [...remarkEmoji, emojiNode, emojiView, emojiEditing],
+    plugins: [...remarkEmoji, emojiNode, emojiView, emojiEditing, shortcode],
     insert(ctx: Ctx, emoji: Emoji) {
       const view = ctx.get(editorViewCtx);
       const { state } = view;

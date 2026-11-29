@@ -68,6 +68,11 @@ const router = createRouter({
           component: () => import('@/views/auth/ProfilePage.vue'),
         },
         { path: 'teams', name: 'teams', component: () => import('@/views/team/TeamPage.vue') },
+        {
+          path: 'notifications',
+          name: 'inbox',
+          component: () => import('@/views/home/InboxPage.vue'),
+        },
         { path: 'trash', name: 'trash', component: () => import('@/views/home/TrashPage.vue') },
         {
           path: 'project/:projectId/:folderId?',

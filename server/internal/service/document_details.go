@@ -31,6 +31,7 @@ func documentDetailsDTO(doc, permissions shared.Row, access string) shared.Row {
 	return shared.Row{
 		"file_key":  doc["file_key"],
 		"file_name": doc["file_name"],
+		"cover_hash": shared.String(doc["cover_hash"]),
 		"created_at": shared.Timestamp(
 			doc["created_at"],
 		),

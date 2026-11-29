@@ -8,4 +8,5 @@ export interface FileListEntry {
   updated_at: string;
   location?: RouteLocationRaw;
   description?: string;
+  coverHash?: string;
 }

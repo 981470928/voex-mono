@@ -9,6 +9,7 @@ import type {
   ChatMessage,
   ConversationPage,
   ReviewSnapshot,
+  ReviewDetail,
   TurnResponseInput,
 } from '@/agent/types';
 
@@ -147,7 +148,7 @@ export interface AppliedDocument {
 export function applyAIReview(review: ReviewSnapshot, force = false) {
   return http.post<ApiError, AppliedDocument[]>(
     `/ai/reviews/${encodeURIComponent(review.id)}/apply`,
-    force ? { force: true } : {}
+    { force, accepted: review.accepted }
   );
 }
 
@@ -215,5 +216,5 @@ export function finishAITurn(
 }
 
 export function getAIReview(id: string, signal?: AbortSignal) {
-  return http.get<ApiError, ReviewSnapshot>(`/ai/reviews/${encodeURIComponent(id)}`, { signal });
+  return http.get<ApiError, ReviewDetail>(`/ai/reviews/${encodeURIComponent(id)}`, { signal });
 }

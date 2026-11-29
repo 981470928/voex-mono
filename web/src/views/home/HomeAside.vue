@@ -32,6 +32,12 @@
           >
             <SvgIcon class="home-aside__icon" :name="item.icon" :size="14" />
             <span class="home-aside__label">{{ item.label }}</span>
+            <span
+              v-if="item.routeName === 'inbox' && inbox.unread"
+              class="home-aside__unread"
+              :aria-label="inbox.unread + ' 条未读'"
+              >{{ inbox.unread > 99 ? '99+' : inbox.unread }}</span
+            >
           </RouterLink>
         </li>
       </ul>
@@ -179,7 +185,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import SvgIcon from '@/components/SvgIcon.vue';
 import logo from '@/assets/image/voex-icon-white-16.png';
@@ -195,6 +201,7 @@ import { ModalType, useModalStore } from '@/stores/modal';
 import { useNotificationStore } from '@/stores/notification';
 import { errorMessage } from '@/utils/error';
 import { authUser } from '@/service/auth-session';
+import { useInboxStore } from '@/stores/inbox';
 import { useTeamStore } from '@/stores/team';
 import { usePermissionStore } from '@/stores/permission';
 import { useConfirm } from '@/composables/useConfirm';
@@ -507,7 +514,10 @@ function openCreateProject() {
 
 async function switchTeam(event: Event) {
   const input = event.target as HTMLSelectElement;
-  const target = route.name === 'trash' || route.name === 'search' ? route.name : 'recent';
+  const target =
+    route.name === 'trash' || route.name === 'search' || route.name === 'inbox'
+      ? route.name
+      : 'recent';
   await router.push({
     name: target,
     query: { team_key: input.value },
@@ -520,7 +530,20 @@ watch([() => route.fullPath, loading, creating, busy], () => {
 watch([projectKey, () => route.query.team_key, () => teams.projectRevision], loadProjects, {
   immediate: true,
 });
+const inbox = useInboxStore();
+let inboxTimer: number | undefined;
+function refreshInbox() {
+  if (document.visibilityState === 'visible' && route.name !== 'inbox') void inbox.refresh();
+}
+watch(() => authUser.value?.id, refreshInbox);
+onMounted(() => {
+  refreshInbox();
+  document.addEventListener('visibilitychange', refreshInbox);
+  inboxTimer = window.setInterval(refreshInbox, 45000);
+});
 onBeforeUnmount(() => {
+  window.clearInterval(inboxTimer);
+  document.removeEventListener('visibilitychange', refreshInbox);
   active = false;
   controller?.abort();
 });
@@ -530,8 +553,7 @@ const mainItems = [
   { label: '搜索', icon: 'search', routeName: 'search' },
   { label: '回收站', icon: 'trash', routeName: 'trash' },
   { label: '团队与成员', icon: 'users', routeName: 'teams' },
-  // { label: 'Pulse', icon: 'pulse' },
-  // { label: 'Inbox', icon: 'inbox' },
+  { label: '通知', icon: 'email', routeName: 'inbox' },
   // { label: 'My issues', icon: 'issues' },
   // { label: 'Reviews', icon: 'reviews' },
 ];
@@ -559,6 +581,17 @@ const mainItems = [
   font-size 13px
   font-weight 500
   line-height 20px
+
+.home-aside__unread
+  margin-inline-start auto
+  padding 0 6px
+  min-width 18px
+  text-align center
+  border-radius 10px
+  background var(--color-brand-bg)
+  color var(--color-brand-text)
+  font-size 11px
+  font-variant-numeric tabular-nums
 
 .home-aside__header
   display flex

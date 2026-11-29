@@ -314,6 +314,7 @@ func TeamByInvite(db *gorm.DB, tokenHash string) shared.Row {
 		db.Table(dt.Name).
 			Select(dbschema.List(
 				qualifiedDT.Columns.ID,
+				dt.Columns.OWNER_ID,
 				dt.Columns.TEAM_KEY,
 				dt.Columns.TEAM_CODE,
 				dt.Columns.NAME,

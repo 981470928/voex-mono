@@ -90,7 +90,15 @@
                   class="file-list__icon"
                   :class="{ 'file-list__icon--file': entry.kind === 'document' }"
                 >
+                  <DocumentCover
+                    v-if="entry.kind === 'document' && entry.location && entry.coverHash"
+                    :file-key="entry.key"
+                    :hash="entry.coverHash"
+                  >
+                    <SvgIcon name="page" :size="view === 'grid' ? 48 : 20" />
+                  </DocumentCover>
                   <SvgIcon
+                    v-else
                     :name="entry.kind === 'document' ? 'page' : 'folder'"
                     :size="view === 'grid' ? 48 : 20"
                   />
@@ -162,6 +170,7 @@
 <script setup lang="ts" generic="T extends FileListEntry">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
+import DocumentCover from './DocumentCover.vue';
 import SvgIcon from '@/components/SvgIcon.vue';
 import {
   VoexContextMenu,
@@ -445,7 +454,8 @@ watch(
     color var(--color-text-tertiary)
   &__entries--grid
     display grid
-    grid-template-columns repeat(auto-fill, minmax(180px, 1fr))
+    grid-template-columns repeat(auto-fill, 180px)
+    grid-auto-rows 240px
     gap 14px
     .file-list__entry
       border 1px solid var(--color-border-translucent-strong)
@@ -453,15 +463,24 @@ watch(
       background var(--color-bg-translucent)
       &:hover, &--context
         border-color var(--color-border-secondary)
+    .file-list__link, .file-list__identity
+      display flex
+      flex-direction column
     .file-list__link
-      display block
       height 100%
+    .file-list__identity, .file-list__icon
+      flex 1
+      min-height 0
     .file-list__icon
-      min-height 82px
       background var(--color-bg-secondary)
     .file-list__info
       display block
       padding 10px 12px 4px
+    .file-list__description
+      display -webkit-box
+      -webkit-box-orient vertical
+      -webkit-line-clamp 2
+      overflow hidden
     .file-list__time
       display block
       padding 0 12px 10px
@@ -482,6 +501,10 @@ watch(
     color var(--color-text-quaternary)
     font-size 11px
   &__entries--list
+    .file-list__icon:has(.document-cover)
+      width 32px
+      height 24px
+      border-radius 3px
     .file-list__entry
       display grid
       grid-template-columns minmax(0, 1fr) 28px
@@ -576,7 +599,6 @@ watch(
     display none
 @container (max-width: 440px)
   .file-list__entries--grid
-    grid-template-columns repeat(2, minmax(0, 1fr))
     gap 10px
     .file-list__time
       white-space normal

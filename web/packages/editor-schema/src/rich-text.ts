@@ -5,6 +5,7 @@ import type { Fragment, Mark, Node as ProseNode } from '@milkdown/kit/prose/mode
 import { SerializerState, type MarkdownNode, type NodeSchema } from '@milkdown/kit/transformer';
 import { $remark } from '@milkdown/kit/utils';
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
+import { INLINE_LATEX, validInlineLatex } from './inline-latex';
 import { normalizeHexColor } from './text-color';
 import { normalizeFontSize } from './font-size';
 import { fontFamilyStyle, normalizeFontFamily } from './font-catalog';
@@ -70,6 +71,8 @@ function serializeInline(node: ProseNode): string {
     content = `<span data-voex-html="1">${escape(node.attrs.value, true)}</span>`;
   else if (node.type.name === 'footnote_reference')
     content = `<span data-voex-footnote="1">${escape(node.attrs.label, true)}</span>`;
+  else if (node.type.name === INLINE_LATEX)
+    content = `<span data-voex-inline-latex="1">${escape(node.attrs.code, true)}</span>`;
   else if (node.type.name === 'voex_emoji')
     content = `<span data-voex-emoji="${escape(node.attrs.char)}">${escape(node.attrs.char, true)}</span>`;
   else if (node.type.name === 'image') {
@@ -177,7 +180,15 @@ function convert(node: HtmlNode, inherited: Map<string, MarkData>): MarkdownNode
       ];
     }
     case 'img': {
-      const attrs = attributes(node, ['src', 'alt', 'title', 'width', 'data-align', 'style']);
+      const attrs = attributes(node, [
+        'src',
+        'alt',
+        'title',
+        'data-caption',
+        'width',
+        'data-align',
+        'style',
+      ]);
       if (!safeImageSource(attrs.src ?? '')) throw new Error('不安全的富文本图片');
       return [
         marked(
@@ -186,6 +197,7 @@ function convert(node: HtmlNode, inherited: Map<string, MarkData>): MarkdownNode
             url: attrs.src,
             alt: attrs.alt ?? '',
             title: attrs.title ?? '',
+            caption: attrs['data-caption'] ?? '',
             width: parseWidth(attrs.width),
             alignment: parseAlignment(attrs['data-align']),
           },
@@ -202,8 +214,15 @@ function convert(node: HtmlNode, inherited: Map<string, MarkData>): MarkdownNode
         'data-voex-emoji',
         'data-voex-html',
         'data-voex-footnote',
+        'data-voex-inline-latex',
         'style',
       ]);
+      if (attrs['data-voex-inline-latex'] !== undefined) {
+        const code = plainText(node);
+        if (Object.keys(attrs).length !== 1 || attrs['data-voex-inline-latex'] !== '1' || !validInlineLatex(code))
+          throw new Error('富文本行内公式无效');
+        return [marked({ type: 'inlineMath', value: code }, marks)];
+      }
       if (attrs['data-voex-html'] !== undefined || attrs['data-voex-footnote'] !== undefined) {
         if (Object.keys(attrs).length !== 1) throw new Error('无效的富文本叶子节点');
         const value = plainText(node);

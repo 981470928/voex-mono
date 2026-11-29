@@ -105,6 +105,7 @@ func folderDTO(row shared.Row, projectKey string) shared.Row {
 
 func DocumentDTO(row shared.Row) shared.Row {
 	return shared.Row{
+		"cover_hash": shared.String(row["cover_hash"]),
 		"revision":   shared.Int64(row["revision"]),
 		"privileges": shared.Row{"mode": "inherit"},
 		"creator": shared.Row{
@@ -291,10 +292,30 @@ func (s *Service) ProjectPrivileges(ctx context.Context, key string) shared.Row 
 	}).(shared.Row)
 }
 
+func projectPermissionIDs(value any) ([]string, map[string]bool) {
+	ids, valid := value.([]any)
+	if !valid || len(ids) > 1000 {
+		shared.Fail(http.StatusBadRequest, shared.MsgProjectMembersInvalid)
+	}
+	selected := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, value := range ids {
+		id, valid := value.(string)
+		if !valid || id == "" || len(utf16.Encode([]rune(id))) > 64 {
+			shared.Fail(http.StatusBadRequest, shared.MsgProjectMembersInvalid)
+		}
+		if !seen[id] {
+			seen[id] = true
+			selected = append(selected, id)
+		}
+	}
+	return selected, seen
+}
+
 func (s *Service) SetProjectPrivileges(
 	ctx context.Context,
 	key string,
-	modeValue, idsValue any,
+	modeValue, idsValue, removedValue any,
 ) shared.Row {
 	return s.txEvent(ctx, "permissions", "", func(db *gorm.DB) any {
 		project := workspaceFindProject(db, key)
@@ -303,39 +324,36 @@ func (s *Service) SetProjectPrivileges(
 		if !isString || mode != "restricted" {
 			shared.Fail(http.StatusBadRequest, shared.MsgProjectMembersRequired)
 		}
-		ids, valid := idsValue.([]any)
-		if !valid || len(ids) > 1000 {
-			shared.Fail(http.StatusBadRequest, shared.MsgProjectMembersInvalid)
+		selected, desired := projectPermissionIDs(idsValue)
+		candidateIDs := selected
+		if removedValue != nil {
+			removed, _ := projectPermissionIDs(removedValue)
+			candidateIDs = append(append([]string{}, selected...), removed...)
 		}
-		selected := make([]string, 0, len(ids))
-		seen := map[string]bool{}
-		for _, value := range ids {
-			id, valid := value.(string)
-			if !valid || len(utf16.Encode([]rune(id))) > 64 {
-				shared.Fail(http.StatusBadRequest, shared.MsgProjectMembersInvalid)
-			}
-			if !seen[id] {
-				seen[id] = true
-				selected = append(selected, id)
-			}
+		candidates := repository.ProjectPermissionCandidates(
+			db, project["team_id"], project["id"], candidateIDs,
+		)
+		known := make(map[string]bool, len(candidates))
+		for _, member := range candidates {
+			known[shared.String(member["user_id"])] = true
 		}
-		if len(selected) != 0 {
-			allowed := map[string]bool{}
-			for _, member := range repository.WorkspaceTeamMembers(db, project["team_id"]) {
-				allowed[shared.String(member["user_id"])] = true
-			}
-			for _, id := range selected {
-				if !allowed[id] {
-					shared.Fail(http.StatusBadRequest, shared.MsgProjectMemberTeamRequired)
-				}
+		for _, id := range selected {
+			if !known[id] {
+				shared.Fail(http.StatusBadRequest, shared.MsgProjectMemberTeamRequired)
 			}
 		}
 		encoded, err := json.Marshal(shared.Row{"mode": mode})
 		shared.Must(err)
-		if mode != "restricted" {
-			selected = []string{}
-		}
 		repository.WorkspaceSetProjectPrivileges(db, project["id"], string(encoded), selected)
+		for _, member := range candidates {
+			id := shared.String(member["user_id"])
+			if shared.String(member["owner_id"]) == id || shared.String(member["role"]) == "admin" {
+				continue
+			}
+			if desired[id] != shared.Bool(member["explicit_member"]) {
+				notifyProjectPermission(db, ctx, id, project, desired[id])
+			}
+		}
 		updated := workspaceFindProject(db, key)
 		result := projectDTO(updated, s.RequireProject(db, ctx, key, "read"))
 		result["privileges"] = shared.Row{"mode": mode, "user_ids": selected}

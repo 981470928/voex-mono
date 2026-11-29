@@ -14,7 +14,7 @@
 
 ## 富文本编辑器
 
-- **Milkdown 7.22**（@milkdown/crepe + @milkdown/kit + @milkdown/theme-nord + @milkdown/vue）
+- **Milkdown 7.23**（@milkdown/kit + @milkdown/theme-nord + @milkdown/vue）
 
 ## UI 与图标
 

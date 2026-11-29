@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -32,6 +33,22 @@ type AIChange struct {
 	Revision      int64  `json:"revision"`
 }
 
+type aiApplicationReceipt struct {
+	Results  []shared.Row `json:"results"`
+	Accepted []string     `json:"accepted"`
+}
+
+func readAIApplication(row shared.Row) aiApplicationReceipt {
+	var receipt aiApplicationReceipt
+	raw := bytes.TrimSpace([]byte(shared.String(row["result_json"])))
+	if len(raw) > 0 && raw[0] == '[' {
+		shared.Must(json.Unmarshal(raw, &receipt.Results))
+	} else {
+		shared.Must(json.Unmarshal(raw, &receipt))
+	}
+	return receipt
+}
+
 // ApplyAIReview commits the exact reviewed snapshots in a single transaction.
 // Recording the result in that transaction makes retries safe after an unknown network outcome.
 // ApplyAIReview 在单个事务中提交已经审阅的原样快照。
@@ -40,6 +57,7 @@ func (s *Service) applyAIReview(
 	ctx context.Context,
 	id string,
 	force bool,
+	accepted []string,
 	prepared map[string]collaborationPrepared,
 ) []shared.Row {
 	return s.tx(ctx, true, func(db *gorm.DB) any {
@@ -53,7 +71,7 @@ func (s *Service) applyAIReview(
 			shared.Fail(http.StatusUnauthorized, shared.MsgAIReviewSessionExpired)
 		}
 		_, snapshot := s.storedAIReview(db, ctx, user, id)
-		changes := snapshot.Changes
+		changes := selectedAIChanges(snapshot.Changes, accepted)
 		encoded, err := json.Marshal(changes)
 		shared.Must(err)
 		digest := sha256.Sum256(encoded)
@@ -62,8 +80,7 @@ func (s *Service) applyAIReview(
 			if previous["payload_hash"] != hash {
 				shared.Fail(http.StatusConflict, shared.MsgAIReviewAlreadyApplied)
 			}
-			var result []shared.Row
-			shared.Must(json.Unmarshal([]byte(shared.String(previous["result_json"])), &result))
+			result := readAIApplication(previous).Results
 			for _, item := range result {
 				item["replayed"] = true
 			}
@@ -196,7 +213,7 @@ func (s *Service) applyAIReview(
 			)
 			results = append(results, result)
 		}
-		resultJSON, err := json.Marshal(results)
+		resultJSON, err := json.Marshal(aiApplicationReceipt{Results: results, Accepted: accepted})
 		shared.Must(err)
 		repository.RecordAIApplication(db, user, id, hash, string(resultJSON))
 		return results

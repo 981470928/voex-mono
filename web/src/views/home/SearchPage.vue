@@ -99,6 +99,7 @@ const emptyDescription = computed(() =>
 const entries = computed<SearchEntry[]>(() =>
   items.value.map((hit) => ({
     key: hit.file_key,
+    coverHash: hit.cover_hash,
     kind: 'document',
     name: hit.file_name,
     typeLabel: hit.project_name,

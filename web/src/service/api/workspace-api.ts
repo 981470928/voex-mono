@@ -64,7 +64,10 @@ export function getProjectPrivileges(key: string, signal?: AbortSignal) {
   });
 }
 
-export function setProjectPrivileges(key: string, privileges: ProjectPrivileges) {
+export function setProjectPrivileges(
+  key: string,
+  privileges: ProjectPrivileges & { removed_user_ids?: string[] }
+) {
   return http.put<ApiError, ProjectInfo>(
     `/project/${encodeURIComponent(key)}/privileges`,
     privileges

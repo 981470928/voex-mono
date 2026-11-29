@@ -49,7 +49,21 @@ export interface ReviewSummary {
 
 export interface ReviewSnapshot extends ReviewSummary {
   changes: DocumentChange[];
+  accepted?: string[] | null;
 }
+
+export interface ReviewPart {
+  id?: string;
+  kind?: 'text' | 'rename' | 'create';
+  text?: string;
+  before?: string;
+  after?: string;
+  line?: number;
+}
+export interface ReviewDetail extends ReviewSnapshot {
+  parts: ReviewPart[][];
+}
+export type ReviewDecisions = Record<string, boolean>;
 
 export interface AIAttachmentInfo {
   id: string;

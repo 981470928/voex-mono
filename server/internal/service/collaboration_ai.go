@@ -27,9 +27,9 @@ type collaborationPrepared struct {
 // The stored review and every document are checked again under the workspace lock.
 // 网络准备必须在开启原有原子 AI 事务之前完成。
 // 在工作区锁内再次检查已保存的审阅和每一份文档。
-func (s *Service) ApplyAIReview(ctx context.Context, id string, force bool) []shared.Row {
+func (s *Service) ApplyAIReview(ctx context.Context, id string, force bool, accepted []string) []shared.Row {
 	if !s.collabSchema {
-		return s.applyAIReview(ctx, id, force, nil)
+		return s.applyAIReview(ctx, id, force, accepted, nil)
 	}
 	changes := []AIChange{}
 	epochs := map[string]int64{}
@@ -41,7 +41,7 @@ func (s *Service) ApplyAIReview(ctx context.Context, id string, force bool) []sh
 			replay = true
 			return nil
 		}
-		for _, change := range review.Changes {
+		for _, change := range selectedAIChanges(review.Changes, accepted) {
 			if change.Kind == "update" &&
 				repository.CollaborationMode(db, change.FileKey) == "collab" {
 				doc := s.FindDocument(db, ctx, change.FileKey, "write", true)
@@ -62,7 +62,7 @@ func (s *Service) ApplyAIReview(ctx context.Context, id string, force bool) []sh
 		return nil
 	})
 	if replay || len(changes) == 0 {
-		return s.applyAIReview(ctx, id, force, nil)
+		return s.applyAIReview(ctx, id, force, accepted, nil)
 	}
 	if s.collab == nil {
 		shared.Fail(http.StatusServiceUnavailable, shared.MsgCollaborationAIUnavailable)
@@ -149,7 +149,7 @@ func (s *Service) ApplyAIReview(ctx context.Context, id string, force bool) []sh
 	}
 	commitCtx, cancel := context.WithDeadline(ctx, expires.Add(-2*time.Second))
 	defer cancel()
-	results := s.applyAIReview(commitCtx, id, force, prepared)
+	results := s.applyAIReview(commitCtx, id, force, accepted, prepared)
 	committed = true
 	// Even if the response is lost, the transaction outbox forces an authoritative reload.
 	// 即使响应丢失，事务 outbox 仍会强制重新加载权威状态。

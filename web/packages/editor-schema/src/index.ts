@@ -24,12 +24,14 @@ import { ParserState, SerializerState, type RemarkParser } from '@milkdown/kit/t
 import { createAttachmentSchema } from './attachment';
 import { createEmojiSchema } from './emoji';
 import { createLatexSchema } from './latex';
+import { configureInlineLatex, inlineLatexNode, inlineLatexRemark } from './inline-latex';
 import { createMermaidSchema } from './mermaid';
 import { createTextColorSchema } from './text-color';
 import { createFontSizeSchema } from './font-size';
 import { createFontFamilySchema } from './font-family';
 import { createRichTextSchema } from './rich-text';
 import { createCardSchema } from './cards';
+import { boardEntries, createKanbanSchema, KANBAN, validEntries } from './kanban';
 import { createImageSchema } from './images';
 import { tableWidthsRemark, configureTables } from './tables';
 import { configureParagraph } from './paragraph';
@@ -91,12 +93,15 @@ export async function createMarkdownCodec(
     emoji.emojiNode,
     ...latex.remarkLatex,
     latex.latexNode,
+    ...inlineLatexRemark,
+    inlineLatexNode,
     ...mermaid.remarkMermaid,
     mermaid.mermaidNode,
     ...colors.marks,
     fontSizes.fontSize,
     fontFamilies.fontFamily,
     ...tableWidthsRemark,
+    ...createKanbanSchema().plugins,
     ...cards.remarkCards,
     cards.cardText,
     cards.cardItem,
@@ -107,6 +112,7 @@ export async function createMarkdownCodec(
   let serializing: ProseNode | null = null;
   configureParagraph(ctx, () => serializing);
   richText.configure(ctx);
+  configureInlineLatex(ctx);
   images.configure(ctx);
   configureTables(ctx);
   await initialize();
@@ -130,6 +136,7 @@ export async function createMarkdownCodec(
     let count = 0;
     node.descendants((child) => {
       if (++count > 100000) throw new Error('文档节点数量超过限制');
+      if (child.type.name === KANBAN && !validEntries(boardEntries(child))) throw new Error('看板结构无效');
       if (child.type.name === CARD_LIST && !validCardList(child))
         throw new Error('卡片列表结构无效');
     });

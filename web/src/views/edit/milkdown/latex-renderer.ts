@@ -60,10 +60,10 @@ function loadMathJax(): Promise<MathJaxRuntime> {
   return loading;
 }
 
-export function renderLatex(code: string): Promise<SVGSVGElement> {
+export function renderLatex(code: string, display = true): Promise<SVGSVGElement> {
   const task = renderQueue.then(async () => {
     const runtime = await loadMathJax();
-    const output = await runtime.tex2svgPromise(code, { display: true });
+    const output = await runtime.tex2svgPromise(code, { display });
     const error = output.querySelector('[data-mml-node="merror"]');
     if (error) {
       const detail = error.getAttribute('data-mjx-error') ?? '';
@@ -110,7 +110,7 @@ export function renderLatex(code: string): Promise<SVGSVGElement> {
     if (!(width > 0 && height > 0)) throw new Error('公式为空，请输入有效的 LaTeX');
     svg.style.width = `${width / 1000}em`;
     svg.style.height = `${height / 1000}em`;
-    svg.style.verticalAlign = 'initial';
+    svg.style.verticalAlign = display ? 'initial' : `${(svg.viewBox.baseVal.y + height) / -1000}em`;
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
     return svg;

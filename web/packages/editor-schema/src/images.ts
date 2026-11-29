@@ -23,6 +23,7 @@ type ImageMarkdownNode = MarkdownNode & {
   url?: string;
   alt?: string;
   title?: string;
+  caption?: string;
   width?: number | null;
   alignment?: ImageAlignment | null;
 };
@@ -31,6 +32,7 @@ interface ImageAttrs {
   src: string;
   alt: string;
   title: string;
+  caption: string;
   width: number | null;
   alignment: ImageAlignment | null;
 }
@@ -65,6 +67,7 @@ export function readImage(element: HTMLImageElement): ImageAttrs | null {
     src,
     alt: element.getAttribute('alt') ?? '',
     title: element.getAttribute('title') ?? '',
+    caption: element.getAttribute('data-caption') ?? '',
     width: parseWidth(element.getAttribute('width')),
     alignment: parseAlignment(element.getAttribute('data-align')),
   };
@@ -72,13 +75,14 @@ export function readImage(element: HTMLImageElement): ImageAttrs | null {
 
 function escapeAttribute(value: string): string {
   return value.replace(
-    /[&<>"\r\n]/g,
+    /[&<>"|\r\n]/g,
     (character) =>
       ({
         '&': '&amp;',
         '<': '&lt;',
         '>': '&gt;',
         '"': '&quot;',
+        '|': '&#124;',
         '\r': '&#13;',
         '\n': '&#10;',
       })[character]!
@@ -89,6 +93,7 @@ export function imageLayoutAttrs(node: ProseMirrorNode) {
   const width = parseWidth(node.attrs.width);
   const alignment = parseAlignment(node.attrs.alignment);
   return {
+    ...(node.attrs.caption && { 'data-caption': node.attrs.caption as string }),
     ...(width !== null && { width }),
     ...(alignment && { 'data-align': alignment, style: ALIGNMENT_STYLES[alignment] }),
   };
@@ -119,6 +124,7 @@ function parseImageFragment(value: string, ctx: Ctx): MarkdownNode[] | null {
         src,
         alt: attrs.alt ?? '',
         title: attrs.title ?? '',
+        caption: attrs['data-caption'] ?? '',
         width: parseWidth(attrs.width),
         alignment: parseAlignment(attrs['data-align']),
       };
@@ -146,6 +152,7 @@ function parseImageFragment(value: string, ctx: Ctx): MarkdownNode[] | null {
             url: attrs.src,
             alt: attrs.alt,
             title: attrs.title,
+            caption: attrs.caption,
             width: attrs.width,
             alignment: attrs.alignment,
           };
@@ -197,6 +204,7 @@ export function createImageSchema() {
         ...schema,
         attrs: {
           ...schema.attrs,
+          caption: { default: '', validate: 'string' },
           width: { default: null, validate: 'number|null' },
           alignment: { default: null, validate: 'string|null' },
         },
@@ -224,6 +232,7 @@ export function createImageSchema() {
               src: image.url ?? '',
               alt: image.alt ?? '',
               title: image.title ?? '',
+              caption: image.caption ?? '',
               width: parseWidth(image.width),
               alignment: parseAlignment(image.alignment),
             });
@@ -233,7 +242,11 @@ export function createImageSchema() {
           match: schema.toMarkdown.match,
           runner: (state, node) => {
             const width = parseWidth(node.attrs.width);
-            if (width === null && parseAlignment(node.attrs.alignment) === null)
+            if (
+              !node.attrs.caption &&
+              width === null &&
+              parseAlignment(node.attrs.alignment) === null
+            )
               schema.toMarkdown.runner(state, node);
             else state.addNode('html', undefined, serializeImage(node));
           },

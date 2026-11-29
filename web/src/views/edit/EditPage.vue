@@ -89,6 +89,20 @@
           <SvgIcon name="search" :size="18" />
         </button>
         <button
+          ref="commentButton"
+          type="button"
+          class="edit-page__icon-button"
+          title="段落评论"
+          aria-label="段落评论"
+          :aria-expanded="activePanel === 'comments'"
+          aria-controls="editor-side-panel"
+          :disabled="!documentReady"
+          @mousedown.prevent
+          @click="togglePanel('comments', $event)"
+        >
+          <SvgIcon name="chat-line" :size="18" />
+        </button>
+        <button
           ref="historyListButton"
           type="button"
           class="edit-page__icon-button"
@@ -264,6 +278,10 @@
               :show-outline="showOutline"
               :show-minimap="userConfig.showMinimap && !zenMode"
               :code-mirror-enabled="userConfig.codeMirrorEnabled"
+              :comment-threads="commentThreads"
+              :selected-comment="activePanel === 'comments' ? selectedComment : ''"
+              @comment-new="startComment"
+              @comment-open="openComment"
               @ready="displayedDocument.onReady"
               @load-error="displayedDocument.onError"
               @change="displayedDocument.onChange"
@@ -375,6 +393,24 @@
               @preview="handlePreviewAttachment"
               @drop="handleDrop"
             />
+            <DocumentComments
+              v-if="documentReady && authUser"
+              v-show="activePanel === 'comments'"
+              ref="commentsPanel"
+              :key="activeDocKey"
+              :file-key="activeDocKey"
+              :mobile="isMobile"
+              :can-write="canWrite"
+              :open="activePanel === 'comments'"
+              :selected="selectedComment"
+              :draft-anchor="draftComment"
+              :reveal="revealComment"
+              @loaded="commentThreads = $event"
+              @new="startComment"
+              @cancel="draftComment = null"
+              @selected="selectedComment = $event"
+              @close="closePanel"
+            />
             <HistoryPanel
               v-show="activePanel === 'history'"
               :document-key="activeDocKey"
@@ -417,6 +453,9 @@ import DownloadQueue from '@/components/DownloadQueue.vue';
 import EditorSettings from '@/views/edit/EditorSettings.vue';
 import CollaborationUsers from '@/views/edit/CollaborationUsers.vue';
 import HistoryPanel from '@/views/edit/HistoryPanel.vue';
+import DocumentComments from './DocumentComments.vue';
+import type { CommentThread, CommentAnchor } from '@/service/api/comment-api';
+import { useRoute } from 'vue-router';
 import { useUserConfigStore } from '@/stores/user-config';
 import { useThemeStore } from '@/stores/theme';
 import { useDownloadStore } from '@/stores/download';
@@ -425,6 +464,7 @@ import { isMobile } from '@/utils/platform';
 import MilkdownEditor from '@/views/edit/milkdown/MilkdownEditor.vue';
 import EditorLeftContainer from '@/views/edit/EditorLeftContainer.vue';
 import AttachmentPanel from '@/views/edit/AttachmentPanel.vue';
+import { useDocumentCover } from '@/composables/useDocumentCover';
 import { useDocumentPage } from '@/composables/useDocumentPage';
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 import { MilkdownProvider } from '@milkdown/vue';
@@ -464,7 +504,13 @@ const debugMenuOpen = ref(false);
 const debugMenuPosition = ref({ x: 0, y: 0 });
 const exportingSchema = ref(false);
 let schemaExportController: AbortController | undefined;
-type EditorPanel = 'ai' | 'projects' | 'attachments' | 'history';
+type EditorPanel = 'ai' | 'projects' | 'attachments' | 'history' | 'comments';
+const commentButton = ref<HTMLButtonElement | null>(null);
+const commentsPanel = ref<InstanceType<typeof DocumentComments> | null>(null);
+const commentThreads = shallowRef<CommentThread[]>([]);
+const selectedComment = ref('');
+const draftComment = shallowRef<CommentAnchor | null>(null);
+const route = useRoute();
 const shortcutScope = ref<HTMLElement | null>(null);
 const aiPanelButton = ref<HTMLButtonElement | null>(null);
 const fileListButton = ref<HTMLButtonElement | null>(null);
@@ -485,11 +531,13 @@ const downloadStore = useDownloadStore();
 const panelTitle = computed(() =>
   activePanel.value === 'ai'
     ? 'AI 文档助手'
-    : activePanel.value === 'projects'
-      ? '项目列表'
-      : activePanel.value === 'history'
-        ? '历史版本'
-        : '附件'
+    : activePanel.value === 'comments'
+      ? '段落评论'
+      : activePanel.value === 'projects'
+        ? '项目列表'
+        : activePanel.value === 'history'
+          ? '历史版本'
+          : '附件'
 );
 const showShare = ref(false);
 const showDraft = ref(false);
@@ -521,6 +569,10 @@ async function openPanel(panel: EditorPanel, trigger: HTMLButtonElement | null) 
 async function handlePanelOpened() {
   panelOpening.value = false;
   await nextTick();
+  if (activePanel.value === 'comments' && draftComment.value) {
+    commentsPanel.value?.focusComposer();
+    return;
+  }
   if (
     !isMobile &&
     documentReady.value &&
@@ -749,6 +801,52 @@ const pageLoadError = computed(() => loadError.value || editorLoadError.value);
 const documentReady = computed(
   () => !pageLoadError.value && !loading.value && editorReady.value && !!activeDocKey.value
 );
+const { generating: generatingCover, generateNow: generateCover } = useDocumentCover(
+  () =>
+    documentReady.value &&
+    canWrite.value &&
+    !aiBusy.value &&
+    route.params.file_key === activeDocKey.value
+      ? activeDocKey.value
+      : '',
+  () => activeDoc.value,
+  () => !dirty.value && !saving.value && !saveError.value,
+  (signal) => editorRef.value!.captureCover(signal)
+);
+
+function openComment(id: string) {
+  selectedComment.value = id;
+  void openPanel('comments', commentButton.value);
+}
+
+function startComment() {
+  if (!canWrite.value || !documentReady.value || !editorRef.value) return;
+  try {
+    draftComment.value = editorRef.value.captureCommentAnchor();
+    selectedComment.value = '';
+    void openPanel('comments', commentButton.value);
+  } catch (cause) {
+    notification.show(errorMessage(cause, '无法定位原文'), 'info');
+  }
+}
+
+function revealComment(thread: CommentThread) {
+  return editorRef.value?.revealCommentAnchor(thread) ?? false;
+}
+
+watch(activeDocKey, () => {
+  commentThreads.value = [];
+  selectedComment.value = '';
+  draftComment.value = null;
+});
+watch(
+  [documentReady, () => route.query.comment, activeDocKey],
+  ([ready, id]) => {
+    if (ready && typeof id === 'string' && id) openComment(id);
+  },
+  { immediate: true, flush: 'post' }
+);
+
 const panelReady = computed(() => documentReady.value || activePanel.value === 'projects');
 const documentLoading = computed(
   () => !pageLoadError.value && (loading.value || (!!activeDocKey.value && !editorReady.value))
@@ -806,6 +904,18 @@ const aiCapabilities: FileCapabilities = {
 };
 
 const debugMenuItems = computed<ContextMenuItem[]>(() => [
+  {
+    value: 'generate-cover',
+    label: generatingCover.value ? '正在生成封面…' : '立即生成封面',
+    icon: 'image',
+    disabled:
+      !documentReady.value ||
+      !canWrite.value ||
+      aiBusy.value ||
+      busy.value ||
+      generatingCover.value,
+    description: !canWrite.value ? '需要文档写权限' : undefined,
+  },
   {
     value: 'export-schema',
     label: '导出 Schema',
@@ -897,11 +1007,21 @@ function cancelSchemaExport() {
 }
 
 async function handleDebugAction(item: ContextMenuOption) {
+  if (!isDev || item.disabled) return;
+  if (item.value === 'generate-cover') {
+    if (!documentReady.value || !canWrite.value || aiBusy.value || busy.value) return;
+    try {
+      const result = await generateCover(ensureSaved);
+      if (result === 'saved') notification.show('封面已生成并保存', 'success');
+      if (result === 'empty') notification.show('正文为空，当前文档没有封面', 'info');
+    } catch (cause) {
+      notification.show(errorMessage(cause, '封面生成失败，请重试'), 'error');
+    }
+    return;
+  }
   if (
-    !isDev ||
     item.value !== 'export-schema' ||
     !canExport.value ||
-    item.disabled ||
     !activeDocKey.value ||
     loading.value ||
     busy.value ||

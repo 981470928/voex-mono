@@ -1,0 +1,167 @@
+.milkdown-kanban
+  min-width 0
+  max-width 100%
+  margin 14px 0
+
+  .kanban
+    box-sizing border-box
+    min-width 0
+    padding 12px
+    border 1px solid var(--editor-border)
+    border-radius 8px
+    background var(--editor-bg)
+    color var(--editor-text)
+    font-family inherit
+    font-size 14px
+    line-height 1.5
+
+    :where(button, select, textarea)
+      box-sizing border-box
+      font inherit
+      color inherit
+
+    :where(button)
+      border 0
+      border-radius 5px
+      background transparent
+      cursor pointer
+      &:hover:not(:disabled), &:focus-visible
+        background var(--editor-selected)
+      &:disabled
+        opacity .5
+        cursor default
+
+    &__header, &__lane-header, &__actions, &__places
+      display flex
+      align-items center
+      gap 8px
+
+    &__header
+      justify-content space-between
+      margin-bottom 10px
+      strong
+        display inline-flex
+        align-items center
+        gap 7px
+
+    &__add
+      display inline-flex
+      align-items center
+      gap 5px
+      min-height 32px
+      padding 3px 7px
+      font-size 13px
+      color var(--editor-muted)
+
+    &__lanes
+      display grid
+      grid-auto-flow column
+      grid-auto-columns minmax(170px, 1fr)
+      align-items start
+      gap 8px
+      overflow-x auto
+      overscroll-behavior-x contain
+      padding-bottom 3px
+
+    &__lane
+      min-width 0
+      padding 8px
+      border 1px solid var(--editor-border)
+      border-radius 6px
+      background var(--editor-hover)
+
+    &__lane--target
+      border-color var(--editor-accent)
+
+    &__lane-header
+      justify-content space-between
+      min-height 30px
+
+    &__lane-title
+      padding 2px 4px
+      min-width 0
+      text-align left
+      overflow-wrap anywhere
+      font-weight 600
+
+    &__count, &__hint
+      color var(--editor-muted)
+      font-size 12px
+
+    &__count
+      padding 0 4px
+      font-variant-numeric tabular-nums
+
+    ul.kanban__cards
+      display grid
+      gap 5px
+      margin 0
+      padding 0
+      list-style none
+
+    li.kanban__card
+      display block
+      padding 0
+      margin 0
+      border 1px solid var(--editor-border)
+      border-radius 5px
+      background var(--editor-panel)
+      color var(--editor-text)
+
+    &__card--dragging
+      opacity .55
+
+    &__card--before
+      box-shadow 0 -2px 0 var(--editor-accent)
+
+    &__card-text
+      display block
+      width 100%
+      padding 6px 8px
+      text-align left
+      white-space pre-wrap
+      overflow-wrap anywhere
+
+    &__form
+      display grid
+      gap 8px
+      margin-bottom 10px
+      padding 10px
+      border 1px solid var(--editor-border)
+      border-radius 6px
+
+      label
+        display grid
+        gap 4px
+        min-width 0
+        color var(--editor-muted)
+        font-size 12px
+      textarea, select
+        width 100%
+        min-width 0
+        padding 5px 7px
+        border 1px solid var(--editor-border)
+        border-radius 5px
+        background var(--editor-bg)
+        color var(--editor-text)
+        font-size 14px
+      textarea
+        resize vertical
+      button
+        padding 4px 8px
+
+    &__places
+      flex-wrap wrap
+      label
+        flex 1 1 115px
+
+    &__save
+      background var(--editor-selected)
+
+    &__delete
+      margin-left auto
+      color var(--color-red)
+
+    &__error
+      color var(--color-red)
+      margin-bottom 6px

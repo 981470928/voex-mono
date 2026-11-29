@@ -9,6 +9,7 @@ export interface SearchCreator {
 
 // SearchHit 与后端 searchDocumentDTO 一一对应；snippet 为命中处正文摘录，不含完整正文。
 export interface SearchHit {
+  cover_hash?: string;
   id: number;
   file_key: string;
   file_name: string;

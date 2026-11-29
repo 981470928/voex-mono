@@ -63,9 +63,25 @@ func (h *Handler) RegisterAIRoutes(protected *gin.RouterGroup) {
 		id := shared.Key(c.Param("id"), "审阅标识")
 		body := transport.Body(c)
 		force := false
+		var accepted []string
 		for field, value := range body {
+			if field == "accepted" {
+				ids, ok := value.([]any)
+				if !ok || len(ids) > 20000 {
+					shared.Fail(http.StatusBadRequest, "审阅修改编号列表无效")
+				}
+				accepted = make([]string, 0, len(ids))
+				for _, item := range ids {
+					id, ok := item.(string)
+					if !ok || id == "" || len(id) > 40 {
+						shared.Fail(http.StatusBadRequest, "审阅修改编号无效")
+					}
+					accepted = append(accepted, id)
+				}
+				continue
+			}
 			if field != "force" {
-				shared.Fail(http.StatusBadRequest, shared.MsgAIReviewForceOnly)
+				shared.Fail(http.StatusBadRequest, "审阅请求中含有未知字段")
 			}
 			var ok bool
 			force, ok = value.(bool)
@@ -76,7 +92,7 @@ func (h *Handler) RegisterAIRoutes(protected *gin.RouterGroup) {
 				)
 			}
 		}
-		c.JSON(http.StatusOK, h.Service.ApplyAIReview(c.Request.Context(), id, force))
+		c.JSON(http.StatusOK, h.Service.ApplyAIReview(c.Request.Context(), id, force, accepted))
 	})
 	protected.GET("/ai/reviews/:id", func(c *gin.Context) {
 		c.JSON(

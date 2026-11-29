@@ -132,6 +132,21 @@ func (s *Service) RevokeDocumentAccess(ctx context.Context, key, userID string) 
 			shared.Fail(http.StatusForbidden, shared.MsgSharedAccessRevokeInvalid)
 		}
 		repository.RemoveDocumentAccess(db, doc["id"], userID)
+		if grant != "" {
+			message := "{{actor}} 已移除你对「{{document}}」的单独授权。"
+			if shared.Bool(project["read"]) {
+				notifyDocumentPermission(
+					db,
+					ctx,
+					userID,
+					doc,
+					"{{actor}} 已移除你对「{{document}}」的编辑授权，你仍可阅读。",
+					true,
+				)
+			} else {
+				notifyDocumentPermission(db, ctx, userID, doc, message, false)
+			}
+		}
 		return nil
 	})
 }
@@ -192,7 +207,13 @@ func (s *Service) GetSharedDocument(
 			needsGrant = shared.Bool(doc["share_enabled"]) && !shared.Bool(existing["write"]) &&
 				(mode == "edit" || !shared.Bool(existing["read"]))
 			if grant && needsGrant {
-				repository.GrantDocumentAccess(db, doc["id"], shared.String(user["id"]), mode)
+				userID := shared.String(user["id"])
+				repository.GrantDocumentAccess(db, doc["id"], userID, mode)
+				message := "你通过分享链接获得了「{{document}}」的阅读权限。"
+				if mode == "edit" {
+					message = "你通过分享链接获得了「{{document}}」的编辑权限。"
+				}
+				notifyDocumentPermission(db, ctx, userID, doc, message, true)
 			}
 		}
 		avator := ""

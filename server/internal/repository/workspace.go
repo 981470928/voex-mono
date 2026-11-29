@@ -20,6 +20,7 @@ var documentFields = func() string {
 		dt.Columns.UPDATED_BY,
 		dt.Columns.UPDATED_BY_ANONYMOUS,
 		dt.Columns.REVISION,
+		documentCoverHash,
 	)
 }()
 var DocumentColumns = func() string {
@@ -28,7 +29,7 @@ var DocumentColumns = func() string {
 	// 最近文件也复用此投影，file_name 与 recent_files 同名，需明确来源。
 	return dbschema.List(dq.Columns.ID, dt.Columns.FILE_KEY, dq.Columns.FILE_NAME,
 		dq.Columns.CREATED_AT, dq.Columns.UPDATED_AT, dq.Columns.CREATOR_ID,
-		dt.Columns.UPDATED_BY, dt.Columns.UPDATED_BY_ANONYMOUS, dt.Columns.REVISION,
+		dt.Columns.UPDATED_BY, dt.Columns.UPDATED_BY_ANONYMOUS, dt.Columns.REVISION, documentCoverHash,
 		ft.Columns.PROJECT_ID, pt.Columns.PROJECT_KEY, pq.Columns.NAME+" AS project_name",
 		ft.Columns.FOLDER_KEY, fq.Columns.NAME+" AS folder_name", tt.Columns.TEAM_KEY)
 }()
@@ -470,9 +471,24 @@ func WorkspaceProjectMembers(db *gorm.DB, projectID any) []shared.Row {
 	)
 }
 
-func WorkspaceTeamMembers(db *gorm.DB, teamID any) []shared.Row {
-	mt := dbschema.TeamMembers
-	return Rows(db.Table(mt.Name).Select(mt.Columns.USER_ID).Where(mt.Columns.TEAM_ID+"=?", teamID))
+// Validate only submitted IDs and capture their existing explicit grants in the same
+// query. Never fan out to all members to discover notification recipients.
+func ProjectPermissionCandidates(db *gorm.DB, teamID, projectID any, ids []string) []shared.Row {
+	if len(ids) == 0 {
+		return nil
+	}
+	members, teams, grants := dbschema.TeamMembers, dbschema.Teams, dbschema.ProjectMembers
+	m, t, g := members.Qualified().Columns, teams.Qualified().Columns, grants.Qualified().Columns
+	columns := dbschema.List(
+		m.USER_ID, m.ROLE, t.OWNER_ID, g.USER_ID+" IS NOT NULL AS explicit_member",
+	)
+	grantJoin := "LEFT JOIN " + grants.Name + " ON " + g.PROJECT_ID + "=? AND " +
+		g.USER_ID + "=" + m.USER_ID
+	return Rows(db.Table(members.Name).
+		Select(columns).
+		Joins("JOIN "+teams.Name+" ON "+t.ID+"="+m.TEAM_ID).
+		Joins(grantJoin, projectID).
+		Where(m.TEAM_ID+"=? AND "+m.USER_ID+" IN ?", teamID, ids))
 }
 
 func WorkspaceSetProjectPrivileges(db *gorm.DB, projectID any, encoded string, members []string) {

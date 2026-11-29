@@ -61,6 +61,7 @@ export function createEditorPaste(options: {
                       ...image.attrs,
                       alt: node.attrs.alt || image.attrs.alt,
                       title: node.attrs.title,
+                      caption: node.attrs.caption,
                     },
                     null,
                     node.marks

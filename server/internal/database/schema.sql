@@ -248,6 +248,14 @@ CREATE TABLE IF NOT EXISTS `documents` (
   CONSTRAINT `fk_documents_deleted_by` FOREIGN KEY (`deleted_by`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS document_covers (
+  document_id int NOT NULL,
+  source_hash char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  image mediumblob NOT NULL,
+  PRIMARY KEY (document_id),
+  CONSTRAINT fk_document_covers_document FOREIGN KEY (document_id) REFERENCES documents (id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `document_sharing` (
  `document_id` int NOT NULL PRIMARY KEY,
  `read_enabled` boolean NOT NULL DEFAULT false,
@@ -390,4 +398,44 @@ CREATE TABLE IF NOT EXISTS document_versions (
  KEY idx_document_versions_creator (created_by),
  CONSTRAINT fk_document_versions_document FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE,
  CONSTRAINT fk_document_versions_creator FOREIGN KEY(created_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id bigint unsigned NOT NULL AUTO_INCREMENT,
+  recipient_id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  template varchar(500) NOT NULL,
+  entities json NOT NULL,
+  created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  read_at datetime(6) NULL,
+  PRIMARY KEY (id),
+  KEY idx_notifications_recipient (recipient_id,id),
+  KEY idx_notifications_unread (recipient_id,read_at,id),
+  CONSTRAINT fk_notifications_recipient FOREIGN KEY (recipient_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS document_comment_threads (
+  id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  document_id int NOT NULL,
+  author_id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  anchor json NOT NULL,
+  resolved boolean NOT NULL DEFAULT false,
+  created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  KEY idx_comment_thread_document (document_id, created_at, id),
+  CONSTRAINT fk_comment_thread_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comment_thread_author FOREIGN KEY (author_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS document_comment_messages (
+  id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  thread_id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  author_id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  request_id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  body text NOT NULL,
+  mention_ids json NOT NULL,
+  created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_comment_message_request (author_id, request_id),
+  KEY idx_comment_message_thread (thread_id, created_at, id),
+  CONSTRAINT fk_comment_message_thread FOREIGN KEY (thread_id) REFERENCES document_comment_threads(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comment_message_author FOREIGN KEY (author_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

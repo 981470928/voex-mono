@@ -14,6 +14,7 @@ import type { Mark, Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { PluginView } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { editorIcon } from './editor-icon';
+import { markdownLinkInputRules } from './markdown-input';
 import {
   createFileReferencePlugin,
   fileReferenceAt,
@@ -87,7 +88,7 @@ export function createEditorLinks(options: {
   const canEdit = (view: EditorView) => !options.readonly() && view.editable && !view.isDestroyed;
 
   return {
-    plugins: [...linkTooltipPlugin, createFileReferencePlugin()],
+    plugins: [...linkTooltipPlugin, createFileReferencePlugin(), ...markdownLinkInputRules],
     hide: () => dismiss?.(),
     edit(ctx: Ctx) {
       const view = ctx.get(editorViewCtx);

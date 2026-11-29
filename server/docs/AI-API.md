@@ -90,7 +90,7 @@ data: {"error":"网络异常，请稍后重试","status":502}
 
 ## 审阅应用
 
-应用请求体接受 `{}`（或 `{"force":false}`）和用户确认后的 `{"force":true}`，只通过 URL 指定已保存的审阅 ID。`force` 必须为布尔值，携带 `changes` 或其他字段返回 400；应用内容始终来自后端已保存的快照，从未保存的快照不能应用。以下 change 字段在完成回复时保存在后端：
+GET /ai/reviews/:id 同时返回与 changes 一一对应的 parts。每个可选片段具有稳定的 id 和 kind（text、rename 或 create），其余片段保存不变的原文。POST /ai/reviews/:id/apply 通过 accepted 字符串数组指定接受的修改，可附带布尔值 force。例如 `{"accepted":["v1-0-1"],"force":false}`。空数组记录全部拒绝，不写文档；旧客户端省略 accepted 时仍应用整份快照。服务端根据已保存快照重建正文，拒绝未知字段和无效或重复编号。已处理的审阅还会返回当时的 accepted；旧记录的 null 表示全部接受。以下 change 字段在完成回复时保存在后端：
 
 | 字段 | 含义 |
 | --- | --- |

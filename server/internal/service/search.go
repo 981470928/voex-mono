@@ -116,6 +116,7 @@ func searchScore(v any) float64 {
 // searchDocumentDTO 是搜索结果条目：目录元数据加命中摘录，不携带正文。
 func searchDocumentDTO(row shared.Row, snippet string) shared.Row {
 	return shared.Row{
+		"cover_hash": shared.String(row["cover_hash"]),
 		"id":           row["id"],
 		"file_key":     row["file_key"],
 		"file_name":    row["file_name"],

@@ -136,6 +136,13 @@
         />
       </div>
       <VoexContextMenu
+        v-if="tableMenu && !readonly && !loading && ready"
+        v-bind="tableMenu.popup"
+        :model-value="true"
+        label="表格操作"
+        @update:model-value="tableMenu = null"
+      />
+      <VoexContextMenu
         v-if="toolbarMenu"
         :model-value="true"
         :items="toolbarMenuItems"
@@ -334,6 +341,7 @@ import {
   type AttachmentExtension,
 } from '@/views/edit/milkdown/attachment';
 import { createCardListExtension } from './card-list';
+import { createKanbanExtension } from './kanban';
 import { inCardText, type CardLayout } from './card-list-model';
 import './card-list.styl';
 import { createEditorContent } from '@/views/edit/milkdown/editor-content';
@@ -367,6 +375,15 @@ import {
   createFormattingActions,
   type EditorAction,
 } from '@/views/edit/milkdown/editor-interactions';
+import { canInsertFootnote, footnoteNavigation, insertFootnote } from './editor-footnotes';
+import {
+  captureComment,
+  commentHighlightPlugin,
+  revealComment,
+  updateCommentHighlights,
+} from './editor-comments';
+import type { CommentThread } from '@/service/api/comment-api';
+import { renderDocumentCover } from './document-cover';
 import { createEditorSearch, type SearchStatus } from '@/views/edit/milkdown/editor-search';
 import DocumentSearchBar from './DocumentSearchBar.vue';
 import { fetchRemoteImage } from '@/service/api/upload-api';
@@ -389,6 +406,8 @@ const props = withDefaults(
     showMinimap?: boolean;
     floatingNavigation?: boolean;
     codeMirrorEnabled?: boolean;
+    commentThreads?: CommentThread[];
+    selectedComment?: string;
     diffAfter?: string;
   }>(),
   {
@@ -409,6 +428,8 @@ const props = withDefaults(
     floatingNavigation: false,
     codeMirrorEnabled: true,
     diffAfter: undefined,
+    commentThreads: undefined,
+    selectedComment: undefined,
   }
 );
 
@@ -417,6 +438,8 @@ const emit = defineEmits<{
   'load-error': [message: string];
   'diff-ready': [changes: number];
   change: [markdown: string];
+  'comment-new': [];
+  'comment-open': [id: string];
 }>();
 
 // Diff previews always use their own non-collaborative, read-only instance.
@@ -445,8 +468,16 @@ const toolbarMenuItems = computed<ContextMenuItem[]>(() => {
   const componentDisabled = unavailable || componentInsertionBlocked.value;
   return toolbarMenu.value?.kind === 'insert'
     ? [
+        {
+          value: 'footnote',
+          label: '插入脚注',
+          icon: 'note-pad',
+          disabled: componentDisabled || !toolbarState.value.footnote?.enabled,
+        },
+        { value: 'kanban', label: '插入看板', icon: 'dashboard', disabled: componentDisabled },
         { value: 'mermaid', label: '插入流程图', icon: 'diagram', disabled: componentDisabled },
         { value: 'latex', label: '插入公式', icon: 'editor-formula', disabled: componentDisabled },
+        { value: 'inline-latex', label: '行内公式', icon: 'editor-formula', disabled: componentDisabled },
         {
           value: 'cards',
           label: '插入卡片列表',
@@ -532,6 +563,7 @@ const latexSelection = shallowRef<{
   editor: Editor;
   version: number;
   initial?: LatexAttrs;
+  inline: boolean;
   editing: boolean;
 } | null>(null);
 const mermaidSelection = shallowRef<{
@@ -557,6 +589,7 @@ useDialog(ModalType.LATEX_DIALOG, {
   visible: () => !!latexSelection.value,
   props: () => ({
     initial: latexSelection.value?.initial,
+    inline: latexSelection.value?.inline,
     editing: latexSelection.value?.editing,
     onInsert: insertLatex,
   }),
@@ -622,6 +655,7 @@ const imageImport = createImageImport({
     return props.loadImage(hash, signal, documentKey);
   },
 });
+const kanban = createKanbanExtension(() => props.readonly);
 const cards = createCardListExtension({
   readonly: () => props.readonly,
   imageImport,
@@ -644,7 +678,13 @@ const content = createEditorContent({
     const type = view.state.schema.nodes.attachment;
     if (!file || !type || props.readonly) return;
     view.dispatch(
-      view.state.tr.replaceRangeWith(pos, pos + node.nodeSize, type.create(file)).scrollIntoView()
+      view.state.tr
+        .replaceRangeWith(
+          pos,
+          pos + node.nodeSize,
+          type.create({ ...file, caption: node.attrs.caption })
+        )
+        .scrollIntoView()
     );
     view.focus();
   },
@@ -666,6 +706,7 @@ const tables = createEditorTables({
   collaborative: () => !!props.collaboration,
   documentKey: () => props.documentKey,
 });
+const tableMenu = tables.menu;
 const codeBlocks = createEditorCodeBlock({
   readonly: () => props.readonly,
   enabled: () => props.codeMirrorEnabled,
@@ -685,9 +726,12 @@ const interactions = createEditorInteractions({
   readonly: () => props.readonly,
   allowAttachments: () => props.allowAttachments,
   onAttachment: () => void uploadAndInsertAttachments(),
+  onFootnote: (ctx) => insertFootnote(ctx, !!props.collaboration),
   onLink: editLink,
+  onComment: props.commentThreads ? () => emit('comment-new') : undefined,
   onPexels: openPexels,
   onCardList: insertCardList,
+  onKanban: insertKanban,
   onColorToolbar: (element) => {
     floatingColorHost.value = element;
   },
@@ -814,11 +858,20 @@ function toggleToolbarMenu(kind: 'insert' | 'assets', event: MouseEvent | Keyboa
 function runToolbarMenuItem(item: ContextMenuOption) {
   if (item.disabled || !canEdit() || props.loading || !ready.value) return;
   switch (item.value) {
+    case 'footnote':
+      editorRef.value?.action((ctx) => insertFootnote(ctx, !!props.collaboration));
+      break;
     case 'mermaid':
       openMermaid();
       break;
+    case 'inline-latex':
+      openLatex(undefined, true);
+      break;
     case 'latex':
       openLatex();
+      break;
+    case 'kanban':
+      insertKanban();
       break;
     case 'cards-horizontal':
       insertCardList('horizontal');
@@ -833,6 +886,11 @@ function runToolbarMenuItem(item: ContextMenuOption) {
       openPexels();
       break;
   }
+}
+
+function insertKanban() {
+  const editor = editorRef.value;
+  if (canEdit(editor) && canInsertComponent(editor)) editor.action(kanban.insert);
 }
 
 function insertCardList(layout: CardLayout) {
@@ -1047,6 +1105,7 @@ function refreshToolbar(ctx: Ctx) {
     highlight: textColors.selected(ctx, 'highlight'),
   };
   toolbarState.value = Object.fromEntries([
+    ['footnote', { active: false, enabled: canInsertFootnote(ctx) }],
     ...toolbarActions.map((action) => [
       action.id,
       { active: action.active?.(ctx) ?? false, enabled: action.enabled?.(ctx) ?? true },
@@ -1103,6 +1162,8 @@ const selectionPlugin = $prose(
             // 远程 Yjs 事务与本地编辑一样，需要刷新大纲和快照。
             queueMicrotask(() => {
               if (disposed || editorRef.value?.status !== EditorStatus.Created) return;
+              if (lastTransactionWasRemote && props.commentThreads?.length)
+                refreshCommentHighlights();
               publishMarkdown(editorRef.value.action(serializeMarkdown()));
               // Yjs updates undo/redo stacks after plugin views finish updating.
               // Yjs 在插件视图更新完成后更新撤销和重做栈。
@@ -1170,7 +1231,7 @@ function insertEmoji(emoji: Emoji) {
   }
 }
 
-function openLatex(position?: number) {
+function openLatex(position?: number, inline = false) {
   const editor = editorRef.value;
   if (!canEdit(editor) || !canInsertComponent(editor) || latexSelection.value) return;
   interactions.hide();
@@ -1181,7 +1242,9 @@ function openLatex(position?: number) {
           latexExtension.select(ctx, position);
           return latexExtension.selected(ctx);
         });
+  if (position !== undefined && !initial) return;
   latexSelection.value = {
+    inline,
     key: rememberSelection(editor),
     editor,
     version: readonlyVersion,
@@ -1214,7 +1277,7 @@ function insertLatex(attrs: LatexAttrs) {
     restoreSelection(ctx, session.key);
     if (inCardText(ctx.get(editorViewCtx).state.selection))
       throw new Error('卡片文字区域只支持文字');
-    latexExtension.insert(ctx, attrs, session.editing);
+    latexExtension.insert(ctx, attrs, session.editing, session.inline);
   });
   // 公式参数提交后立即更新保存快照，避免防抖期间仍显示旧的“修改已保存”。
   publishMarkdown(session.editor.action(serializeMarkdown()));
@@ -1689,7 +1752,7 @@ const { loading: initializing } = useEditor((root) => {
         const current = view.state.doc.nodeAt(pos);
         const paragraph = view.state.schema.nodes.paragraph;
         if (!file || !current || !paragraph || props.readonly) return;
-        const image = createImportedImage(view, file, props.documentKey);
+        const image = createImportedImage(view, file, props.documentKey, current.attrs.caption);
         const tr = view.state.tr.replaceWith(
           pos,
           pos + current.nodeSize,
@@ -1736,6 +1799,7 @@ const { loading: initializing } = useEditor((root) => {
         color: 'var(--editor-accent)',
       }));
       configureParagraph(ctx);
+      latexExtension.configure(ctx);
       content.configure(ctx);
       richText.configure(ctx);
       interactions.configure(ctx);
@@ -1772,6 +1836,7 @@ const { loading: initializing } = useEditor((root) => {
       )
     )
     .use(cards.plugins)
+    .use(kanban.plugins)
     .use(columnResizingPlugin)
     .use(gfm)
     .use(props.collaboration ? collab : history)
@@ -1791,6 +1856,8 @@ const { loading: initializing } = useEditor((root) => {
     .use(links.plugins)
     .use(tables.plugins)
     .use(codeBlocks.plugins)
+    .use(footnoteNavigation)
+    .use(props.commentThreads ? commentHighlightPlugin((id) => emit('comment-open', id)) : [])
     .use(search.plugins)
     .use(diffPreview?.plugins ?? [])
     .use(selectionPlugin)
@@ -1861,6 +1928,7 @@ watch(
     imageImport.readonlyChanged();
     content.readonlyChanged();
     cards.readonlyChanged();
+    kanban.readonlyChanged();
     attachmentExtensionRef.value?.refreshAvailability();
     latexExtension.readonlyChanged();
     mermaidExtension.readonlyChanged();
@@ -1911,7 +1979,10 @@ watch(
 );
 
 watch([() => props.loading, ready], ([loading, isReady]) => {
-  if (loading || !isReady) toolbarMenu.value = null;
+  if (loading || !isReady) {
+    toolbarMenu.value = null;
+    tableMenu.value = null;
+  }
 });
 
 watch(
@@ -2031,7 +2102,46 @@ function setMarkdown(markdown: string) {
   refreshOutline();
 }
 
+function refreshCommentHighlights() {
+  const editor = editorRef.value;
+  if (!props.commentThreads || editor?.status !== EditorStatus.Created) return;
+  editor.action((ctx) =>
+    updateCommentHighlights(
+      ctx.get(editorViewCtx),
+      props.commentThreads!,
+      props.selectedComment ?? '',
+      props.collaboration?.epoch
+    )
+  );
+}
+
+watch(() => [props.commentThreads, props.selectedComment], refreshCommentHighlights);
+
 defineExpose({
+  captureCommentAnchor() {
+    const editor = editorRef.value;
+    if (!props.commentThreads || editor?.status !== EditorStatus.Created)
+      throw new Error('文档尚未就绪');
+    return editor.action((ctx) =>
+      captureComment(ctx.get(editorViewCtx), props.collaboration?.epoch)
+    );
+  },
+  revealCommentAnchor(thread: CommentThread) {
+    const editor = editorRef.value;
+    return (
+      editor?.status === EditorStatus.Created &&
+      editor.action((ctx) =>
+        revealComment(ctx.get(editorViewCtx), thread, props.collaboration?.epoch)
+      )
+    );
+  },
+  async captureCover(signal: AbortSignal) {
+    const editor = editorRef.value;
+    const key = props.documentKey;
+    if (!editor || !key || !ready.value || props.readonly || props.loading)
+      throw new Error('文档尚不可编辑');
+    return editor.action((ctx) => renderDocumentCover(ctx.get(editorViewCtx), key, signal));
+  },
   getMarkdown,
   insertAttachment,
   normalizeMarkdown,
@@ -2042,6 +2152,45 @@ defineExpose({
 </script>
 
 <style lang="stylus">
+.milkdown-comment
+  text-decoration underline
+  text-decoration-color var(--color-accent)
+  text-underline-offset .18em
+  &--active
+    background var(--color-brand-bg)
+
+.milkdown-footnote
+  &__reference
+    font-size .78em
+    line-height 0
+    vertical-align super
+  &__definition
+    display grid
+    grid-template-columns auto minmax(0, 1fr)
+    align-items baseline
+    column-gap .65em
+    margin .65em 0
+    > dt, > dd
+      margin 0
+    > dd > :first-child
+      margin-top 0
+  &__jump
+    padding 2px
+    font inherit
+    line-height 1.2
+    color var(--editor-accent)
+    background transparent
+    border 0
+    cursor pointer
+    &:hover
+      text-decoration underline
+    &:focus-visible
+      outline 2px solid var(--editor-accent)
+      outline-offset 2px
+    &:disabled
+      color var(--color-text-secondary)
+      cursor default
+
 .milkdown-editor .ProseMirror-yjs-cursor
   position relative
   margin-left -1px
@@ -2128,6 +2277,19 @@ defineExpose({
 
 .milkdown-editor--readonly .milkdown-mermaid
   padding-top 16px
+
+.milkdown-inline-latex
+  display inline
+  overflow-wrap anywhere
+  color inherit
+  svg
+    display inline
+    max-width 100%
+  &.ProseMirror-selectednode
+    outline 2px solid var(--color-accent)
+
+[contenteditable='true'] .milkdown-inline-latex
+  cursor pointer
 
 .milkdown-latex
   position relative
@@ -2717,6 +2879,43 @@ defineExpose({
       padding 12px
       background var(--editor-hover)
       border-radius 6px
+
+  &__image-frame
+    position relative
+    display block
+
+  &__image-caption, &__image-caption-input
+    display block
+    box-sizing border-box
+    contain inline-size
+    width 100%
+    min-width 0
+    margin 4px 0 0
+    padding 2px 4px
+    font-family inherit
+    font-size 13px
+    font-weight normal
+    line-height 1.5
+    text-align center
+    overflow-wrap anywhere
+    color var(--editor-muted)
+
+  &__image-caption
+    white-space pre-wrap
+
+  &__image-caption-input
+    field-sizing content
+    resize none
+    border 0
+    border-radius 4px
+    background var(--editor-hover)
+    color var(--editor-text)
+
+    &:focus-visible
+      box-shadow inset 0 0 0 1px var(--editor-accent)
+
+    &::placeholder
+      color var(--editor-muted)
 
   &__image-media
     display block

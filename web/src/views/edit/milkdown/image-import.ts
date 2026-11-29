@@ -16,7 +16,12 @@ export function imageAttachmentHash(src: string): string | null {
   return imageAttachmentReference(src)?.hash ?? null;
 }
 
-export function createImportedImage(view: EditorView, file: FileInfo, documentKey: string) {
+export function createImportedImage(
+  view: EditorView,
+  file: FileInfo,
+  documentKey: string,
+  caption = ''
+) {
   const style = view.dom.ownerDocument.defaultView!.getComputedStyle(view.dom);
   const width = Math.max(
     16,
@@ -30,6 +35,7 @@ export function createImportedImage(view: EditorView, file: FileInfo, documentKe
   return view.state.schema.nodes.image!.create({
     src: `/api/download/${encodeURIComponent(documentKey)}/${encodeURIComponent(file.hash)}`,
     alt: file.name,
+    caption,
     width,
   });
 }
@@ -80,7 +86,12 @@ export function createImageImport(options: ImageImportOptions) {
     if (existing) {
       const image = createImportedImage(view, existing, options.documentKey());
       return image.type.create(
-        { ...image.attrs, alt: node.attrs.alt, title: node.attrs.title },
+        {
+          ...image.attrs,
+          alt: node.attrs.alt,
+          title: node.attrs.title,
+          caption: node.attrs.caption,
+        },
         null,
         node.marks
       );
@@ -124,7 +135,12 @@ export function createImageImport(options: ImageImportOptions) {
       const [image] = await importImages(view, [new File([blob], filename, { type: blob.type })]);
       if (!image) throw new Error('图片导入失败，请重试');
       return image.type.create(
-        { ...image.attrs, alt: node.attrs.alt || filename, title: node.attrs.title },
+        {
+          ...image.attrs,
+          alt: node.attrs.alt || filename,
+          title: node.attrs.title,
+          caption: node.attrs.caption,
+        },
         null,
         node.marks
       );

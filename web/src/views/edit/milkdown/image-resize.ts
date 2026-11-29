@@ -62,6 +62,17 @@ export function createResizableImages(options: {
     dom.contentEditable = 'false';
     const image = document.createElement('img');
     image.className = 'milkdown-editor__image-media';
+    const frame = document.createElement('span');
+    frame.className = 'milkdown-editor__image-frame';
+    const caption = document.createElement('span');
+    caption.className = 'milkdown-editor__image-caption';
+    const captionInput = document.createElement('textarea');
+    captionInput.className = 'milkdown-editor__image-caption-input';
+    captionInput.rows = 1;
+    captionInput.placeholder = '添加图注';
+    captionInput.setAttribute('aria-label', '图片图注');
+    let captionComposing = false;
+    let captionCompositionEndedAt = -Infinity;
     const fallback = document.createElement('span');
     fallback.className = 'milkdown-editor__image-error';
     fallback.textContent = '图片加载失败';
@@ -86,6 +97,7 @@ export function createResizableImages(options: {
     input.max = String(MAX_WIDTH);
     input.step = '1';
     input.setAttribute('aria-label', '图片宽度（像素）');
+    caption.id = `${input.id}-caption`;
     label.htmlFor = input.id;
     const unit = document.createElement('span');
     unit.textContent = 'px';
@@ -146,7 +158,8 @@ export function createResizableImages(options: {
     const convert = iconButton('cloud-upload', '转换成附件');
     convert.onclick = () => void convertToAttachment();
     controls.append(label, separator(), alignmentGroup, separator(), reset, convert, attachment);
-    dom.append(image, fallback, handle, controls, error);
+    frame.append(image, fallback, handle);
+    dom.append(frame, caption, captionInput, controls, error);
 
     function positionControls() {
       if (!selected || !canEdit() || dismissed || drag) {
@@ -247,6 +260,15 @@ export function createResizableImages(options: {
         button.setAttribute('aria-pressed', String(alignment === value));
         button.disabled = !editable;
       });
+      const captionText: string = node.attrs.caption;
+      const editCaption = selected && editable && !dismissed;
+      caption.hidden = editCaption || !captionText;
+      if (caption.textContent !== captionText) caption.textContent = captionText;
+      captionInput.hidden = !editCaption;
+      captionInput.disabled = !editable;
+      if (!captionComposing && captionInput.value !== captionText) captionInput.value = captionText;
+      if (captionText && !editCaption) image.setAttribute('aria-describedby', caption.id);
+      else image.removeAttribute('aria-describedby');
       image.alt = node.attrs.alt;
       image.title = node.attrs.title;
       const src = safeImageSource(node.attrs.src) ? node.attrs.src : '';
@@ -512,6 +534,33 @@ export function createResizableImages(options: {
         input.focus();
       }
     };
+    function saveCaption() {
+      const pos = getPos();
+      if (captionComposing || !canEdit() || pos === undefined) return;
+      const current = view.state.doc.nodeAt(pos);
+      if (current?.type === node.type && current.attrs.caption !== captionInput.value)
+        view.dispatch(view.state.tr.setNodeAttribute(pos, 'caption', captionInput.value));
+    }
+    captionInput.oninput = saveCaption;
+    captionInput.addEventListener('compositionstart', () => {
+      captionComposing = true;
+    });
+    captionInput.addEventListener('compositionend', (event) => {
+      captionComposing = false;
+      captionCompositionEndedAt = event.timeStamp;
+      saveCaption();
+    });
+    captionInput.onkeydown = (event) => {
+      event.stopPropagation();
+      if (event.isComposing || captionComposing || event.timeStamp - captionCompositionEndedAt < 50)
+        return;
+      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Escape') {
+        event.preventDefault();
+        dismissed = true;
+        view.focus();
+        refresh();
+      }
+    };
     input.oninput = applyWidth;
     const startComposition = () => {
       composing = true;
@@ -573,8 +622,11 @@ export function createResizableImages(options: {
       },
       stopEvent: (event) =>
         event.target instanceof Node &&
-        (controls.contains(event.target) || handle.contains(event.target)),
-      ignoreMutation: (mutation) => mutation.type !== 'selection',
+        (controls.contains(event.target) ||
+          handle.contains(event.target) ||
+          event.target === captionInput),
+      ignoreMutation: (mutation) =>
+        mutation.type !== 'selection' || mutation.target === captionInput,
       destroy() {
         destroyed = true;
         cancelResize();

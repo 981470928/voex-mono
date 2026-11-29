@@ -33,6 +33,7 @@ export interface FilePath {
 }
 
 export interface FileDetails {
+  cover_hash?: string;
   file_key: string;
   file_name: string;
   created_at: string;
@@ -45,6 +46,7 @@ export interface FileDetails {
 }
 
 export interface DocumentSummary {
+  cover_hash?: string;
   id: number;
   file_key: string;
   file_name: string;
@@ -90,6 +92,30 @@ export function createDocument(data: CreateDocumentInput) {
 
 export function getDocument(file_key: string, signal?: AbortSignal) {
   return http.get<ApiError, DocumentInfo>(`/document/${encodeURIComponent(file_key)}`, { signal });
+}
+
+export function getDocumentCover(key: string, hash: string, signal: AbortSignal) {
+  return http.get<unknown, Blob>(`/document/${encodeURIComponent(key)}/cover`, {
+    params: { v: hash },
+    responseType: 'blob',
+    signal,
+  });
+}
+
+export function updateDocumentCover(
+  key: string,
+  revision: number,
+  image: Blob | null,
+  signal: AbortSignal
+) {
+  const path = `/document/${encodeURIComponent(key)}/cover`;
+  const config = { params: { revision }, signal };
+  return image
+    ? http.put<unknown, { cover_hash: string }>(path, image, {
+        ...config,
+        headers: { 'Content-Type': 'image/jpeg' },
+      })
+    : http.delete<unknown, { cover_hash: string }>(path, config);
 }
 
 export function getDocumentDetails(fileKey: string, signal?: AbortSignal) {

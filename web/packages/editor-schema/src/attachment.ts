@@ -7,7 +7,7 @@ import { parseWidth, parseAlignment, type ImageAlignment } from './images';
 export const ATTACHMENT_NODE_ID = 'attachment';
 
 const ATTACHMENT_TAG_PATTERN =
-  /^<voex-attachment data-hash="([^"]*)" data-name="([^"]*)" data-mime="([^"]*)"(?: data-display="(attachment|media)")?(?: data-width="(\d+)")?(?: data-align="(left|center|right)")?><\/voex-attachment>$/;
+  /^<voex-attachment data-hash="([^"]*)" data-name="([^"]*)" data-mime="([^"]*)"(?: data-display="(attachment|media)")?(?: data-width="(\d+)")?(?: data-align="(left|center|right)")?(?: data-caption="([^"]*)")?><\/voex-attachment>$/;
 
 interface AttachmentAttrs {
   hash: string;
@@ -16,6 +16,7 @@ interface AttachmentAttrs {
   display: 'attachment' | 'media' | null;
   width: number | null;
   alignment: ImageAlignment | null;
+  caption: string;
 }
 
 export function attachmentMediaKind(mime: string): 'video' | 'audio' | null {
@@ -37,6 +38,7 @@ type AttachmentMarkdownNode = MarkdownNode & {
   display?: unknown;
   width?: unknown;
   alignment?: unknown;
+  caption?: unknown;
 };
 
 function encodeAttribute(value: string): string {
@@ -53,7 +55,8 @@ function decodeAttribute(value: string): string | null {
 
 function serializeAttachment(attrs: AttachmentAttrs): string {
   const layout = `${attrs.display ? ` data-display="${attrs.display}"` : ''}${attrs.width ? ` data-width="${attrs.width}"` : ''}${attrs.alignment ? ` data-align="${attrs.alignment}"` : ''}`;
-  return `<voex-attachment data-hash="${encodeAttribute(attrs.hash)}" data-name="${encodeAttribute(attrs.name)}" data-mime="${encodeAttribute(attrs.mime)}"${layout}></voex-attachment>`;
+  const caption = attrs.caption ? ` data-caption="${encodeAttribute(attrs.caption)}"` : '';
+  return `<voex-attachment data-hash="${encodeAttribute(attrs.hash)}" data-name="${encodeAttribute(attrs.name)}" data-mime="${encodeAttribute(attrs.mime)}"${layout}${caption}></voex-attachment>`;
 }
 
 function parseAttachmentTag(value: string): AttachmentAttrs | null {
@@ -69,7 +72,9 @@ function parseAttachmentTag(value: string): AttachmentAttrs | null {
   const width = parseWidth(match[5]);
   const alignment = parseAlignment(match[6]);
   if (match[5] && width === null) return null;
-  return { hash, name, mime, display, width, alignment };
+  const caption = decodeAttribute(match[7] ?? '');
+  if (caption === null) return null;
+  return { hash, name, mime, display, width, alignment, caption };
 }
 
 function getHtmlValue(node: MarkdownNode): string | null {
@@ -129,6 +134,7 @@ export function getNodeAttrs(node: ProseMirrorNode): AttachmentAttrs {
         : null,
     width: parseWidth(node.attrs.width),
     alignment: parseAlignment(node.attrs.alignment),
+    caption: node.attrs.caption,
   };
 }
 
@@ -147,6 +153,7 @@ export function createAttachmentSchema() {
       display: { default: null, validate: 'string|null' },
       width: { default: null, validate: 'number|null' },
       alignment: { default: null, validate: 'string|null' },
+      caption: { default: '', validate: 'string' },
     },
     parseDOM: [
       {
@@ -162,6 +169,7 @@ export function createAttachmentSchema() {
               : null,
             width: parseWidth(dom.dataset.width),
             alignment: parseAlignment(dom.dataset.align),
+            caption: dom.dataset.caption ?? '',
           };
         },
       },
@@ -178,6 +186,7 @@ export function createAttachmentSchema() {
           ...(attrs.display && { 'data-display': attrs.display }),
           ...(attrs.width && { 'data-width': attrs.width }),
           ...(attrs.alignment && { 'data-align': attrs.alignment }),
+          ...(attrs.caption && { 'data-caption': attrs.caption }),
         },
         attrs.name,
       ];
@@ -200,6 +209,7 @@ export function createAttachmentSchema() {
                 : null,
             width: parseWidth(attachment.width),
             alignment: parseAlignment(attachment.alignment),
+            caption: typeof attachment.caption === 'string' ? attachment.caption : '',
           });
       },
     },

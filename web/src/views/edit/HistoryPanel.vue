@@ -3,7 +3,7 @@
     <div class="history-panel__header">
       <h2 class="history-panel__title">
         <SvgIcon name="clock-outline" size="18px" />
-        {{ viewMode === 'preview' ? '版本预览' : '历史版本' }}
+        历史版本
       </h2>
       <button
         type="button"
@@ -16,181 +16,188 @@
       </button>
     </div>
 
-    <!-- 版本预览：只读渲染，可与当前正文对比 -->
-    <template v-if="viewMode === 'preview' && viewing">
-      <div class="history-panel__preview-bar">
-        <button type="button" class="history-panel__link" @click="backToList">← 返回列表</button>
-        <span class="history-panel__preview-title">
-          {{ viewing.label || kindLabels[viewing.kind] }} · {{ formatTime(viewing.created_at) }}
-        </span>
-        <button type="button" class="history-panel__tool" @click="toggleDiff">
+    <div class="history-panel__actions">
+      <template v-if="naming">
+        <input
+          v-model="labelInput"
+          class="history-panel__label-input"
+          type="text"
+          maxlength="255"
+          :disabled="busy || !canWrite"
+          placeholder="版本标签（可留空）"
+          @keydown.enter.prevent="saveCurrent"
+          @keydown.esc.prevent="naming = false"
+        />
+        <button
+          type="button"
+          class="history-panel__tool history-panel__tool--primary"
+          :disabled="busy || !canWrite"
+          @click="saveCurrent"
+        >
+          保存
+        </button>
+        <button type="button" class="history-panel__tool" :disabled="busy" @click="naming = false">
+          取消
+        </button>
+      </template>
+      <button
+        v-else
+        type="button"
+        class="history-panel__tool history-panel__tool--primary"
+        :disabled="busy || !canWrite"
+        :title="canWrite ? '把当前正文保存为命名版本' : '保存版本需要文件编辑权限'"
+        @click="naming = true"
+      >
+        保存当前版本
+      </button>
+    </div>
+    <p v-if="listError" class="history-panel__error" role="alert">
+      {{ listError }}
+      <button type="button" class="history-panel__link" @click="loadFirst">重新加载</button>
+    </p>
+    <div class="history-panel__list">
+      <div v-if="loadingList && !items.length" class="history-panel__status" role="status">
+        正在加载历史版本…
+      </div>
+      <div v-else-if="!items.length" class="history-panel__empty">
+        <SvgIcon name="clock-outline" size="40px" class="history-panel__empty-icon" />
+        <p>暂无历史版本；编辑过程中会自动记录，也可以点击上方「保存当前版本」。</p>
+      </div>
+      <section v-for="group in groups" :key="group.label" class="history-panel__group">
+        <h3 class="history-panel__group-label">{{ group.label }}</h3>
+        <div v-for="item in group.items" :key="item.id" class="history-panel__item">
+          <div class="history-panel__item-info">
+            <span class="history-panel__item-title">
+              <span class="history-panel__kind">{{ kindLabels[item.kind] }}</span>
+              <span v-if="item.label" class="history-panel__label" :title="item.label">
+                {{ item.label }}
+              </span>
+            </span>
+            <span class="history-panel__meta">
+              {{ formatTime(item.created_at) }} · {{ creatorName(item) }} · 修订
+              {{ item.revision }}
+            </span>
+          </div>
+          <div class="history-panel__item-actions">
+            <button
+              type="button"
+              class="history-panel__tool"
+              title="预览此版本"
+              @click="openPreview(item)"
+            >
+              预览
+            </button>
+            <button
+              type="button"
+              class="history-panel__tool"
+              :disabled="busy || !canWrite"
+              :title="canWrite ? '恢复此版本' : '恢复需要文件编辑权限'"
+              @click="handleRestore(item)"
+            >
+              恢复
+            </button>
+            <button
+              v-if="item.kind === 'manual'"
+              type="button"
+              class="history-panel__tool history-panel__tool--danger"
+              title="删除此命名版本"
+              :disabled="busy || !canWrite"
+              @click="handleDelete(item)"
+            >
+              删除
+            </button>
+          </div>
+        </div>
+      </section>
+      <button
+        v-if="nextCursor"
+        type="button"
+        class="history-panel__more"
+        :disabled="loadingList"
+        @click="loadMore"
+      >
+        {{ loadingList ? '正在加载…' : '加载更早的版本' }}
+      </button>
+    </div>
+
+    <VoexModal
+      :model-value="!!viewing"
+      title="历史版本预览"
+      :width="960"
+      height="min(80dvh, 800px)"
+      :busy="busy"
+      @close="closePreview"
+    >
+      <template v-if="viewing">
+        <p class="history-panel__preview-title">
+          {{ viewing.label || kindLabels[viewing.kind] }} · 修订 {{ viewing.revision }} ·
+          {{ formatTime(viewing.created_at) }}
+        </p>
+        <p v-if="previewError" class="history-panel__error" role="alert">
+          {{ previewError }}
+          <button type="button" class="history-panel__link" @click="loadPreview(viewing)">
+            重新加载
+          </button>
+        </p>
+        <p v-else-if="!previewReady" class="history-panel__status" role="status">
+          {{ diffMode ? '正在计算文档差异…' : '正在加载版本内容…' }}
+        </p>
+        <div v-if="diffMode" class="history-panel__legend">
+          <span class="history-panel__legend-added">＋ 新增</span>
+          <span class="history-panel__legend-removed">− 删除（删除线）</span>
+          <span v-if="previewReady">{{ differences }} 处差异</span>
+        </div>
+        <div
+          v-if="previewContent !== null"
+          class="history-panel__preview"
+          :class="{ 'history-panel__preview--loading': !previewReady }"
+          :aria-busy="!previewReady && !previewError"
+          :inert="!previewReady"
+          tabindex="0"
+          aria-label="版本内容预览，只读"
+        >
+          <MilkdownProvider :key="previewKey">
+            <MilkdownEditor
+              :default-value="previewContent"
+              :document-key="documentKey"
+              :attachments="attachments"
+              :load-image="loadImage"
+              :on-preview-attachment="onPreviewAttachment"
+              :diff-after="diffMode ? currentContent : undefined"
+              readonly
+              :show-toolbar="false"
+              :show-outline="false"
+              :show-minimap="false"
+              :code-mirror-enabled="false"
+              :allow-attachments="false"
+              @ready="!diffMode && (previewReady = true)"
+              @diff-ready="onDiffReady"
+              @load-error="onPreviewError"
+            />
+          </MilkdownProvider>
+        </div>
+      </template>
+      <template v-if="viewing" #footer>
+        <button
+          type="button"
+          class="history-panel__tool"
+          :disabled="previewContent === null || busy"
+          :aria-pressed="diffMode"
+          @click="toggleDiff"
+        >
           {{ diffMode ? '查看原文' : '与当前对比' }}
         </button>
         <button
           type="button"
           class="history-panel__tool history-panel__tool--primary"
-          :disabled="busy || !canWrite"
+          :disabled="busy || !canWrite || previewContent === null"
           :title="canWrite ? '恢复此版本' : '恢复需要文件编辑权限'"
           @click="handleRestore(viewing)"
         >
           恢复此版本
         </button>
-      </div>
-      <p v-if="previewError" class="history-panel__error" role="alert">
-        {{ previewError }}
-        <button type="button" class="history-panel__link" @click="openPreview(viewing)">
-          重新加载
-        </button>
-      </p>
-      <p v-else-if="!previewReady" class="history-panel__status" role="status">
-        {{ diffMode ? '正在计算文档差异…' : '正在加载版本内容…' }}
-      </p>
-      <div v-if="diffMode" class="history-panel__legend">
-        <span class="history-panel__legend-added">＋ 新增</span>
-        <span class="history-panel__legend-removed">− 删除（删除线）</span>
-        <span v-if="previewReady">{{ differences }} 处差异</span>
-      </div>
-      <div
-        class="history-panel__preview"
-        :class="{ 'history-panel__preview--loading': !previewReady }"
-        :aria-busy="!previewReady && !previewError"
-        :inert="!previewReady"
-        tabindex="0"
-        aria-label="版本内容预览，只读"
-      >
-        <MilkdownProvider :key="previewKey">
-          <MilkdownEditor
-            :default-value="viewing.content"
-            :document-key="documentKey"
-            :attachments="attachments"
-            :load-image="loadImage"
-            :on-preview-attachment="onPreviewAttachment"
-            :diff-after="diffMode ? currentContent : undefined"
-            readonly
-            :show-toolbar="false"
-            :show-outline="false"
-            :show-minimap="false"
-            :code-mirror-enabled="false"
-            :allow-attachments="false"
-            @ready="previewReady = true"
-            @diff-ready="onDiffReady"
-            @load-error="onPreviewError"
-          />
-        </MilkdownProvider>
-      </div>
-    </template>
-
-    <!-- 时间线列表 -->
-    <template v-else>
-      <div class="history-panel__actions">
-        <template v-if="naming">
-          <input
-            v-model="labelInput"
-            class="history-panel__label-input"
-            type="text"
-            maxlength="255"
-            :disabled="busy || !canWrite"
-            placeholder="版本标签（可留空）"
-            @keydown.enter.prevent="saveCurrent"
-            @keydown.esc.prevent="naming = false"
-          />
-          <button
-            type="button"
-            class="history-panel__tool history-panel__tool--primary"
-            :disabled="busy || !canWrite"
-            @click="saveCurrent"
-          >
-            保存
-          </button>
-          <button
-            type="button"
-            class="history-panel__tool"
-            :disabled="busy"
-            @click="naming = false"
-          >
-            取消
-          </button>
-        </template>
-        <button
-          v-else
-          type="button"
-          class="history-panel__tool history-panel__tool--primary"
-          :disabled="busy || !canWrite"
-          :title="canWrite ? '把当前正文保存为命名版本' : '保存版本需要文件编辑权限'"
-          @click="naming = true"
-        >
-          保存当前版本
-        </button>
-      </div>
-      <p v-if="listError" class="history-panel__error" role="alert">
-        {{ listError }}
-        <button type="button" class="history-panel__link" @click="loadFirst">重新加载</button>
-      </p>
-      <div class="history-panel__list">
-        <div v-if="loadingList && !items.length" class="history-panel__status" role="status">
-          正在加载历史版本…
-        </div>
-        <div v-else-if="!items.length" class="history-panel__empty">
-          <SvgIcon name="clock-outline" size="40px" class="history-panel__empty-icon" />
-          <p>暂无历史版本；编辑过程中会自动记录，也可以点击上方「保存当前版本」。</p>
-        </div>
-        <section v-for="group in groups" :key="group.label" class="history-panel__group">
-          <h3 class="history-panel__group-label">{{ group.label }}</h3>
-          <div v-for="item in group.items" :key="item.id" class="history-panel__item">
-            <div class="history-panel__item-info">
-              <span class="history-panel__item-title">
-                <span class="history-panel__kind">{{ kindLabels[item.kind] }}</span>
-                <span v-if="item.label" class="history-panel__label" :title="item.label">
-                  {{ item.label }}
-                </span>
-              </span>
-              <span class="history-panel__meta">
-                {{ formatTime(item.created_at) }} · {{ creatorName(item) }} · 修订
-                {{ item.revision }}
-              </span>
-            </div>
-            <div class="history-panel__item-actions">
-              <button
-                type="button"
-                class="history-panel__tool"
-                title="预览此版本"
-                @click="openPreview(item)"
-              >
-                预览
-              </button>
-              <button
-                type="button"
-                class="history-panel__tool"
-                :disabled="busy || !canWrite"
-                :title="canWrite ? '恢复此版本' : '恢复需要文件编辑权限'"
-                @click="handleRestore(item)"
-              >
-                恢复
-              </button>
-              <button
-                v-if="item.kind === 'manual'"
-                type="button"
-                class="history-panel__tool history-panel__tool--danger"
-                title="删除此命名版本"
-                :disabled="busy || !canWrite"
-                @click="handleDelete(item)"
-              >
-                删除
-              </button>
-            </div>
-          </div>
-        </section>
-        <button
-          v-if="nextCursor"
-          type="button"
-          class="history-panel__more"
-          :disabled="loadingList"
-          @click="loadMore"
-        >
-          {{ loadingList ? '正在加载…' : '加载更早的版本' }}
-        </button>
-      </div>
-    </template>
+      </template>
+    </VoexModal>
   </aside>
 </template>
 
@@ -198,6 +205,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { MilkdownProvider } from '@milkdown/vue';
 import SvgIcon from '@/components/SvgIcon.vue';
+import { VoexModal } from '@/plugins/voex-modal';
 import MilkdownEditor from '@/views/edit/milkdown/MilkdownEditor.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { useNotificationStore } from '@/stores/notification';
@@ -210,7 +218,6 @@ import {
   getDocumentVersion,
   listDocumentVersions,
   restoreDocumentVersion,
-  type DocumentVersionDetail,
   type DocumentVersionInfo,
   type DocumentVersionKind,
 } from '@/service/api/document-history-api';
@@ -251,8 +258,8 @@ const busy = ref(false);
 const naming = ref(false);
 const labelInput = ref('');
 
-const viewMode = ref<'list' | 'preview'>('list');
-const viewing = ref<DocumentVersionDetail | null>(null);
+const viewing = ref<DocumentVersionInfo | null>(null);
+const previewContent = ref<string | null>(null);
 const previewReady = ref(false);
 const previewError = ref('');
 const diffMode = ref(false);
@@ -347,28 +354,36 @@ async function loadMore() {
   }
 }
 
-async function openPreview(item: DocumentVersionInfo) {
+function openPreview(item: DocumentVersionInfo) {
   if (!props.active || disposed) return;
+  viewing.value = item;
+  diffMode.value = false;
+  void loadPreview(item);
+}
+
+async function loadPreview(item: DocumentVersionInfo) {
   const key = props.documentKey;
   const generation = documentGeneration;
-  backToList();
-  const request = previewRequest;
+  const request = ++previewRequest;
+  previewContent.value = null;
+  previewReady.value = false;
+  previewError.value = '';
+  differences.value = 0;
   const isCurrent = () => isCurrentDocument(key, generation) && request === previewRequest;
   try {
     const detail = await getDocumentVersion(key, item.id);
     if (!isCurrent()) return;
-    viewing.value = detail;
-    viewMode.value = 'preview';
+    previewContent.value = detail.content;
   } catch (cause) {
     if (!isCurrent()) return;
-    notification.show(errorMessage(cause, '版本内容加载失败'), 'error', 0);
+    previewError.value = errorMessage(cause, '版本内容加载失败');
   }
 }
 
-function backToList() {
+function closePreview() {
   previewRequest++;
-  viewMode.value = 'list';
   viewing.value = null;
+  previewContent.value = null;
   previewReady.value = false;
   previewError.value = '';
   diffMode.value = false;
@@ -433,7 +448,7 @@ async function handleRestore(item: DocumentVersionInfo) {
     await restoreDocumentVersion(key, item.id);
     if (!isCurrentDocument(key, generation)) return;
     notification.show('已恢复该版本', 'success');
-    backToList();
+    closePreview();
     emit('restored');
     if (isCurrentDocument(key, generation)) await loadFirst();
   } catch (cause) {
@@ -472,7 +487,7 @@ watch(
   () => {
     documentGeneration++;
     listRequest++;
-    backToList();
+    closePreview();
     items.value = [];
     nextCursor.value = '';
     loadingList.value = false;
@@ -492,7 +507,7 @@ watch(
     } else {
       listRequest++;
       loadingList.value = false;
-      backToList();
+      closePreview();
     }
   },
   { immediate: true, flush: 'sync' }
@@ -708,19 +723,9 @@ onBeforeUnmount(() => {
       opacity .45
       cursor not-allowed
 
-  &__preview-bar
-    display flex
-    align-items center
-    gap 8px
-    padding 8px 14px
-    flex-shrink 0
-
   &__preview-title
-    flex 1
-    min-width 0
-    overflow hidden
-    text-overflow ellipsis
-    white-space nowrap
+    margin 0 0 10px
+    overflow-wrap anywhere
     color var(--color-text-secondary, rgba(128, 128, 128, .9))
     font-size 12px
 
@@ -728,7 +733,8 @@ onBeforeUnmount(() => {
     display flex
     align-items center
     gap 10px
-    padding 4px 14px
+    flex-wrap wrap
+    padding 4px 0
     color var(--color-text-secondary, rgba(128, 128, 128, .9))
     font-size 11px
 
@@ -739,10 +745,7 @@ onBeforeUnmount(() => {
     color #d5504c
 
   &__preview
-    flex 1
-    min-height 0
-    overflow-y auto
-    padding 0 14px 14px
+    min-width 0
 
     &--loading
       opacity .5

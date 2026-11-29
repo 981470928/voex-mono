@@ -1,10 +1,5 @@
 <template>
-  <VoexModal
-    :model-value="true"
-    :title="editing ? '编辑公式' : '插入公式'"
-    :width="680"
-    @close="emit('close')"
-  >
+  <VoexModal :model-value="true" :title="dialogTitle" :width="680" @close="emit('close')">
     <form :id="formId" class="latex-dialog" novalidate @submit.prevent="submit">
       <label :for="`${id}-code`">LaTeX 公式</label>
       <textarea
@@ -29,7 +24,7 @@
       >
         {{ codeError || '直接输入公式源码，无需添加 $ 或 $$。' }}
       </p>
-      <div class="latex-dialog__settings">
+      <div v-if="!inline" class="latex-dialog__settings">
         <div class="latex-dialog__field">
           <label :for="`${id}-color`">颜色（HEX）</label>
           <div class="latex-dialog__color">
@@ -102,20 +97,24 @@
       </div>
       <div class="latex-dialog__preview-heading">
         <span>预览</span>
-        <span class="latex-dialog__hint">居中对齐，超出节点部分隐藏</span>
+        <span v-if="!inline" class="latex-dialog__hint">居中对齐，超出节点部分隐藏</span>
       </div>
       <div class="latex-dialog__preview-scroll">
         <div
-          class="milkdown-latex latex-dialog__preview"
-          :style="previewStyle"
+          class="latex-dialog__preview"
+          :class="inline ? 'latex-dialog__preview--inline' : 'milkdown-latex'"
+          :style="inline ? undefined : previewStyle"
           role="img"
           :aria-label="`公式预览：${code}`"
           :aria-busy="rendering"
         >
-          <div ref="preview" class="milkdown-latex__viewport" />
+          <div
+            ref="preview"
+            :class="inline ? 'milkdown-inline-latex' : 'milkdown-latex__viewport'"
+          />
           <span
             v-if="rendering || !code.trim() || renderError"
-            class="milkdown-latex__feedback"
+            :class="inline ? 'latex-dialog__hint' : 'milkdown-latex__feedback'"
             role="status"
           >
             {{ !code.trim() ? '输入 LaTeX 后显示公式' : rendering ? '正在生成预览…' : renderError }}
@@ -148,14 +147,25 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { VoexModal } from '@/plugins/voex-modal';
 import { DEFAULT_LATEX, HEX_COLOR, type LatexAttrs } from './latex';
+import { validInlineLatex } from '@voex/editor-schema/inline-latex';
 import { renderLatex } from './latex-renderer';
 
 const props = defineProps<{
   initial?: LatexAttrs;
+  inline?: boolean;
   editing?: boolean;
   onInsert: (attrs: LatexAttrs) => void;
 }>();
 const emit = defineEmits<{ close: [] }>();
+const dialogTitle = computed(() =>
+  props.inline
+    ? props.editing
+      ? '编辑行内公式'
+      : '插入行内公式'
+    : props.editing
+      ? '编辑公式'
+      : '插入公式'
+);
 const id = useId();
 const formId = `${id}-form`;
 const themeColor = getComputedStyle(document.documentElement)
@@ -212,7 +222,9 @@ async function updatePreview() {
   }
   rendering.value = true;
   try {
-    const svg = await renderLatex(source);
+    if (props.inline && !validInlineLatex(source))
+      throw new Error('请输入单行 LaTeX，去掉两端空格，公式中的美元符号请写为 \\$');
+    const svg = await renderLatex(source, !props.inline);
     if (current !== version) return;
     preview.value?.replaceChildren(svg);
     renderedCode.value = source;
@@ -357,6 +369,11 @@ onBeforeUnmount(() => {
 
   &__preview
     margin 0
+    &--inline
+      display flex
+      align-items center
+      min-height 44px
+      padding 8px 12px
 
   &__retry
     text-align right
