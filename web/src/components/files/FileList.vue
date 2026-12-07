@@ -454,9 +454,9 @@ watch(
     color var(--color-text-tertiary)
   &__entries--grid
     display grid
-    grid-template-columns repeat(auto-fill, 180px)
-    grid-auto-rows 240px
-    gap 14px
+    grid-template-columns repeat(auto-fill, minmax(0, 196px))
+    grid-auto-rows 256px
+    gap 20px
     .file-list__entry
       border 1px solid var(--color-border-translucent-strong)
       border-radius var(--border-radius-item-m)
@@ -501,6 +501,8 @@ watch(
     color var(--color-text-quaternary)
     font-size 11px
   &__entries--list
+    display grid
+    row-gap 4px
     .file-list__icon:has(.document-cover)
       width 32px
       height 24px
@@ -511,13 +513,14 @@ watch(
       align-items center
       gap 16px
       padding 0 12px
-      min-height 58px
+      min-height 64px
       border-bottom 1px solid var(--color-border-translucent)
       &:hover, &--context
         background var(--color-bg-translucent)
     .file-list__link
       display grid
       grid-template-columns minmax(0, 1fr) 64px 144px
+      align-self stretch
       align-items center
       gap 16px
       padding 10px 0
@@ -599,7 +602,7 @@ watch(
     display none
 @container (max-width: 440px)
   .file-list__entries--grid
-    gap 10px
+    gap 14px
     .file-list__time
       white-space normal
   .file-list__heading

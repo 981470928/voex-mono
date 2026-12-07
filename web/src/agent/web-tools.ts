@@ -29,6 +29,7 @@ export function registerWebTools(registry: AgentToolRegistry, engine: string) {
         engine,
         input.query as string,
         (input.max_results as number) ?? 5,
+        context.sessionId,
         context.signal
       );
     },
@@ -51,7 +52,7 @@ export function registerWebTools(registry: AgentToolRegistry, engine: string) {
     execute: (input, context) => {
       if (context.webSearchEngine !== engine)
         throw new Error('Web search is not authorized for this turn.');
-      return fetchAIWeb(engine, input.url as string, context.signal);
+      return fetchAIWeb(engine, input.url as string, context.sessionId, context.signal);
     },
   });
 }

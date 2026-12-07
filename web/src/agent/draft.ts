@@ -46,7 +46,7 @@ export class AgentDraft {
     const index = content.indexOf(search);
     if (!search || index < 0 || content.indexOf(search, index + 1) >= 0)
       throw new Error(
-        'The search fragment must be nonempty and match exactly once. Read the draft and supply more surrounding text.'
+        'The search fragment must be nonempty and match exactly once. Copy it exactly from the full text in the latest document snapshot and add surrounding context; read_document restores the full text when only a summary is shown.'
       );
     return this.write(
       content.slice(0, index) + replacement + content.slice(index + search.length),

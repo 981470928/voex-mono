@@ -13,7 +13,7 @@
       </button>
     </div>
     <RouterLink
-      v-if="displayedTree"
+      v-if="displayedTree && !isElectron"
       :to="
         desktopLocation(
           displayedTree.project.project_key,
@@ -55,6 +55,7 @@
         <SvgIcon name="cross" :size="18" aria-hidden="true" />创建文件
       </button>
       <RouterLink
+        v-if="!isElectron"
         :to="
           desktopLocation(
             displayedTree?.project.project_key,
@@ -74,6 +75,7 @@
 import { computed, ref, watch } from 'vue';
 import SvgIcon from '@/components/SvgIcon.vue';
 import ProjectTree from '@/components/ProjectTree.vue';
+import { isElectron } from '@/utils/platform';
 import { buildDirectoryTree, desktopLocation, folderAncestors } from '@/utils/workspace';
 import type { DocumentSummary } from '@/service/api/document-api';
 import type { ProjectTree as ProjectTreeData } from '@/service/api/workspace-api';

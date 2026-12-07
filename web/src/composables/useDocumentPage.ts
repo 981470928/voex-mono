@@ -15,6 +15,7 @@ import {
 import { getProjectTree, type ProjectTree } from '@/service/api/workspace-api';
 import { FILE_ACCEPT, originalGetImportFiles } from '@/utils/dom';
 import { getFileExtension } from '@/utils/file';
+import { isElectron } from '@/utils/platform';
 import { desktopLocation, formatTime } from '@/utils/workspace';
 import { errorMessage } from '@/utils/error';
 import { useUploadStore } from '@/stores/upload';
@@ -123,7 +124,9 @@ export function useDocumentPage() {
     }
   }
 
-  onBeforeRouteLeave(mayLeave);
+  onBeforeRouteLeave((to, from) =>
+    isElectron && to.params.file_key !== from.params.file_key ? true : mayLeave()
+  );
   onBeforeRouteUpdate((to, from) =>
     to.params.file_key !== from.params.file_key ? mayLeave() : true
   );
@@ -421,7 +424,8 @@ export function useDocumentPage() {
         attachments.value = [];
         generation++;
         attachmentGeneration++;
-        await router.push(destination);
+        if (isElectron) window.close();
+        else await router.push(destination);
       } else await refreshTree();
     } catch (cause) {
       notification.show(errorMessage(cause), 'error', 0);

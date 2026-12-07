@@ -159,6 +159,7 @@
           <SvgIcon name="bug" :size="18" />
         </button>
         <RouterLink
+          v-if="!isElectron"
           :to="desktopLocation(undefined, undefined, projectTree?.project.team_key)"
           class="edit-page__icon-button"
           title="返回主页"
@@ -312,7 +313,7 @@
           >
             重新加载
           </button>
-          <RouterLink :to="{ name: 'home' }">返回主页</RouterLink>
+          <RouterLink v-if="!isElectron" :to="{ name: 'home' }">返回主页</RouterLink>
         </div>
       </div>
     </main>
@@ -460,7 +461,7 @@ import { useUserConfigStore } from '@/stores/user-config';
 import { useThemeStore } from '@/stores/theme';
 import { useDownloadStore } from '@/stores/download';
 import { desktopLocation } from '@/utils/workspace';
-import { isMobile } from '@/utils/platform';
+import { isElectron, isMobile } from '@/utils/platform';
 import MilkdownEditor from '@/views/edit/milkdown/MilkdownEditor.vue';
 import EditorLeftContainer from '@/views/edit/EditorLeftContainer.vue';
 import AttachmentPanel from '@/views/edit/AttachmentPanel.vue';

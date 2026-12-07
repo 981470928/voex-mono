@@ -155,6 +155,7 @@ const (
 	MsgAIProtocolInvalid      = "请选择 OpenAI Chat 或 Claude Messages 协议"
 	MsgAIRequestActive        = "已有 AI 请求正在进行，请等待完成"
 	MsgAIRequestTooLarge      = "对话与附件超过 32 MiB，请新建对话或减少文件后重试"
+	MsgAIRequestTooMany       = "同时进行的 AI 请求过多，请等待其中一个完成"
 	MsgAIResponseAlreadySaved = "该回复和审阅快照已经保存，不能覆盖"
 	MsgAISessionExtraFields   = "新建会话不接受额外字段"
 	MsgAITemperatureInvalid   = "Temperature 超出该协议允许的范围"
@@ -207,6 +208,7 @@ const (
 	MsgWebEngineUnavailable = "搜索引擎未配置或已停用，请重新选择"
 	MsgWebMediaUnsupported  = "暂只支持 HTML、纯文本和 Markdown 网页，不支持下载文件"
 	MsgWebRequestActive     = "已有联网工具正在执行，请等待完成"
+	MsgWebRequestTooMany    = "同时进行的联网请求过多，请等待其中一个完成"
 	MsgWebURLInvalid        = "仅支持无账号信息、使用标准端口的公网 HTTP/HTTPS 网页"
 	MsgWebURLRequired       = "请提供公开网页 URL"
 

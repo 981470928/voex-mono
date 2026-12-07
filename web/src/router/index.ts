@@ -1,6 +1,6 @@
 import { defineAsyncComponent, defineComponent, h, type AsyncComponentLoader } from 'vue';
 import DocumentRouteState from '@/components/files/DocumentRouteState.vue';
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type NavigationGuard } from 'vue-router';
 import {
   authenticated,
   accessExpiresAt,
@@ -9,6 +9,7 @@ import {
   sessionInitialized,
 } from '@/service/auth-session';
 import { refreshSession } from '@/service/api/https';
+import { isElectron } from '@/utils/platform';
 import { safeReturnPath } from '@/utils/auth';
 
 const base = import.meta.env.BASE_URL;
@@ -170,5 +171,19 @@ router.beforeEach(async (to, from) => {
     replace: true,
   };
 });
+
+const openDocument: NavigationGuard = (to, from) => {
+  if (!isElectron) return;
+  const fromFile = from.name === 'edit' || from.name === 'recent-file';
+  const toFile = to.name === 'edit' || to.name === 'recent-file';
+  if (!toFile) return !fromFile;
+  if (fromFile && from.params.file_key === to.params.file_key) return;
+  if (!fromFile && !from.matched.some((record) => record.name === 'home')) return;
+
+  window.open(router.resolve(to.fullPath).href, '_blank', 'noopener');
+  return false;
+};
+
+router.beforeEach(openDocument);
 
 export default router;

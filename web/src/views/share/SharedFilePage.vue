@@ -2,7 +2,7 @@
   <main class="shared-file">
     <header class="shared-file__header">
       <div class="shared-file__home">
-        <RouterLink v-if="recentKey" class="shared-file__button" :to="{ name: 'recent' }">
+        <RouterLink v-if="recentKey && !isElectron" class="shared-file__button" :to="{ name: 'recent' }">
           最近文件
         </RouterLink>
         <span v-else class="shared-file__brand">Voex</span>
@@ -30,7 +30,7 @@
           目录
         </button>
         <RouterLink
-          v-if="file.permissions.write && !authenticated"
+          v-if="file.permissions.write && !authenticated && !(isElectron && recentKey)"
           class="shared-file__button"
           :to="{ name: 'login', query: { return: '/share' }, hash: route.hash }"
         >
@@ -83,7 +83,7 @@ import MilkdownEditor from '@/views/edit/milkdown/MilkdownEditor.vue';
 import { useDocumentCollaboration } from '@/composables/useDocumentCollaboration';
 import { authenticated } from '@/service/auth-session';
 import { errorMessage } from '@/utils/error';
-import { isMobile } from '@/utils/platform';
+import { isElectron, isMobile } from '@/utils/platform';
 import { getRecentFile, downloadRecentAttachment } from '@/service/api/recent-api';
 import {
   downloadSharedAttachment,

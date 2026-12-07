@@ -1,3 +1,4 @@
+export const isElectron = /\bElectron\//i.test(navigator.userAgent);
 export const isAndroid = /Android|Adr/.test(navigator.userAgent);
 export const isiPhone = /iPhone/.test(navigator.userAgent);
 

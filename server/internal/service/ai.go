@@ -20,7 +20,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"voex-server/internal/identity"
 	"voex-server/internal/repository"
@@ -257,14 +256,21 @@ var aiHTTP = &http.Client{
 		MaxIdleConnsPerHost: 2,
 	},
 }
-var aiActive sync.Map
+var aiActive aiSlots
 
 func (s *Service) AIChat(ctx context.Context, id string, body shared.Row) json.RawMessage {
 	user := shared.String(identity.User(ctx)["id"])
-	if _, loaded := aiActive.LoadOrStore(user, true); loaded {
-		shared.Fail(http.StatusTooManyRequests, shared.MsgAIRequestActive)
+	// Keying the slot by session lets parallel tabs and conversations proceed,
+	// while the same conversation stays ordered; requests without a session id
+	// share one slot and the per-user total still bounds concurrent use.
+	// 槽位按会话区分：并行标签页与会话可各自推进，同一会话仍保持有序；
+	// 未携带会话标识的请求共用一个槽位，账号级上限仍约束总并发。
+	session, _ := body["session_id"].(string)
+	if session != "" && !aiHistoryID.MatchString(session) {
+		shared.Fail(http.StatusBadRequest, shared.InvalidFormatMessage("会话标识"))
 	}
-	defer aiActive.Delete(user)
+	release := aiActive.acquire(user, session, shared.MsgAIRequestActive, shared.MsgAIRequestTooMany)
+	defer release()
 	row := s.tx(ctx, false, func(db *gorm.DB) any {
 		row := repository.AIModel(db, user, id)
 		if row == nil {

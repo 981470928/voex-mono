@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 	"voex-server/internal/identity"
@@ -26,7 +25,7 @@ import (
 const aiWebMaxBytes = 2 * 1024 * 1024
 const aiWebMaxText = 20000
 
-var aiWebActive sync.Map
+var aiWebActive aiSlots
 var aiWebTransport = &http.Transport{
 	DialContext: aiDial, TLSHandshakeTimeout: 10 * time.Second,
 	ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: 60 * time.Second,
@@ -83,10 +82,14 @@ func (s *Service) beginAIWeb(ctx context.Context, body shared.Row) (string, func
 		shared.Fail(http.StatusBadRequest, shared.MsgWebEngineRequired)
 	}
 	s.requireWebEngine(engine)
-	if _, loaded := aiWebActive.LoadOrStore(user, true); loaded {
-		shared.Fail(http.StatusTooManyRequests, shared.MsgWebRequestActive)
+	// Same-session web tools stay ordered while parallel sessions proceed together.
+	// 同一会话的联网工具保持串行，不同会话可并行执行。
+	session, _ := body["session_id"].(string)
+	if session != "" && !aiHistoryID.MatchString(session) {
+		shared.Fail(http.StatusBadRequest, shared.InvalidFormatMessage("会话标识"))
 	}
-	return engine, func() { aiWebActive.Delete(user) }
+	release := aiWebActive.acquire(user, session, shared.MsgWebRequestActive, shared.MsgWebRequestTooMany)
+	return engine, release
 }
 
 // The same checks run on every redirect. aiDial resolves and pins public IPs on

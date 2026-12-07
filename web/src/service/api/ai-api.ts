@@ -24,17 +24,22 @@ export function searchAIWeb(
   engine: string,
   query: string,
   maxResults: number,
+  sessionId: string,
   signal: AbortSignal
 ) {
   return http.post<ApiError, unknown>(
     '/ai/web/search',
-    { engine, query, max_results: maxResults },
+    { engine, query, max_results: maxResults, session_id: sessionId },
     { signal, timeout: 45000 }
   );
 }
 
-export function fetchAIWeb(engine: string, url: string, signal: AbortSignal) {
-  return http.post<ApiError, unknown>('/ai/web/fetch', { engine, url }, { signal, timeout: 45000 });
+export function fetchAIWeb(engine: string, url: string, sessionId: string, signal: AbortSignal) {
+  return http.post<ApiError, unknown>(
+    '/ai/web/fetch',
+    { engine, url, session_id: sessionId },
+    { signal, timeout: 45000 }
+  );
 }
 
 export function listAIModels(signal?: AbortSignal) {
