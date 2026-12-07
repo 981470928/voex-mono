@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'">
+  <title>Voex</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --strip: light-dark(#edeef0, #202124);
+      --active: light-dark(#fff, #36383b);
+      --text: light-dark(#44464a, #e4e5e7);
+      --muted: light-dark(#777b82, #b5b8be);
+      --hover: light-dark(#e0e2e6, #303237);
+      font: 12px "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--strip); color: var(--text); }
+    #bar {
+      display: flex; align-items: stretch; gap: 4px; height: 36px;
+      width: env(titlebar-area-width, 100%); margin-left: env(titlebar-area-x, 0px);
+      padding: 3px 4px 0; -webkit-app-region: drag;
+    }
+    button { color: inherit; font: inherit; background: none; border: 0; cursor: pointer; -webkit-app-region: no-drag; }
+    button:focus-visible { outline: 2px solid #5185bf; outline-offset: -2px; }
+    #home { flex: 0 0 36px; display: grid; place-items: center; margin-bottom: 2px; border-radius: 6px; }
+    #home:hover, .tab:hover { background: var(--hover); }
+    #home[aria-selected=true], .tab.active { background: var(--active); }
+    #files { display: flex; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .tab { display: flex; align-items: center; flex: 0 1 216px; min-width: 92px; width: 216px; border-radius: 7px 7px 0 0; -webkit-app-region: no-drag; }
+    .name { flex: 1; min-width: 0; height: 100%; padding: 0 8px 0 12px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .close { display: grid; place-items: center; width: 21px; height: 21px; margin-right: 6px; border-radius: 4px; color: var(--muted); font-size: 17px; line-height: 1; }
+    .close:hover { background: var(--hover); color: var(--text); }
+  </style>
+</head>
+<body>
+  <div id="bar" role="tablist" aria-label="工作台与文档">
+    <button id="home" role="tab" title="工作台" aria-label="工作台">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M10.7 2.9a2 2 0 0 1 2.6 0l7 6a2 2 0 0 1 .7 1.5V20a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2v-9.6a2 2 0 0 1 .7-1.5z"/></svg>
+    </button>
+    <div id="files" role="presentation"></div>
+  </div>
+</body>
+</html>

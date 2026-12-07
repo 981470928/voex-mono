@@ -180,7 +180,9 @@ const openDocument: NavigationGuard = (to, from) => {
   if (fromFile && from.params.file_key === to.params.file_key) return;
   if (!fromFile && !from.matched.some((record) => record.name === 'home')) return;
 
-  window.open(router.resolve(to.fullPath).href, '_blank', 'noopener');
+  const href = router.resolve(to.fullPath).href;
+  if (window.voexTabs) window.voexTabs.openDocument(href);
+  else window.open(href, '_blank', 'noopener');
   return false;
 };
 

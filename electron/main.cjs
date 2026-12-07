@@ -1,79 +1,31 @@
 const path = require('node:path')
-const { app, BrowserWindow, Menu } = require('electron')
+const { app, BrowserWindow, Menu, nativeTheme } = require('electron')
+const { createTabs, barHeight } = require('./tabs.cjs')
 
 const development = 'https://dev.jmin.win'
 const production = 'https://voex.jmin.win'
+let mainWindow
+let host
 
 function httpAddress(address) {
   const url = URL.parse(address)
   if (url && ['http:', 'https:'].includes(url.protocol)) return url.href
 }
 
-function isProductionPage(address) {
-  const url = URL.parse(address)
-  return url?.protocol === 'https:' && url.origin === production
-}
-
-function isDocumentPage(url) {
-  return url && /\/(?:edit|recent)\/[^/]+\/?$/.test(url.pathname)
-}
-
-function canSwitchEnvironment(window) {
-  return window && !window.isModal() && !isDocumentPage(URL.parse(window.webContents.getURL()))
-}
-
-function updateEnvironmentMenu() {
-  const item = Menu.getApplicationMenu()?.getMenuItemById('switch-environment')
-  if (item) item.enabled = Boolean(canSwitchEnvironment(BrowserWindow.getFocusedWindow()))
-}
-
-app.on('web-contents-created', (_event, contents) => {
-  function guardNavigation(event) {
-    if (!event.isMainFrame) return
-    const current = URL.parse(contents.getURL())
-    const target = URL.parse(event.url)
-    const leavingFile = isDocumentPage(current) &&
-      (target?.origin !== current.origin || target.pathname !== current.pathname)
-    if (leavingFile || (app.isPackaged && !isProductionPage(event.url))) event.preventDefault()
-  }
-  contents.on('will-navigate', guardNavigation)
-  contents.on('will-redirect', guardNavigation)
-  if (!app.isPackaged) {
-    contents.on('did-navigate', updateEnvironmentMenu)
-    contents.on('did-navigate-in-page', updateEnvironmentMenu)
-  }
-
-  contents.setWindowOpenHandler(({ url }) => {
-    if (app.isPackaged && !isProductionPage(url)) return { action: 'deny' }
-    return { action: 'allow', outlivesOpener: true }
-  })
-})
-
-function openPage(window, address) {
-  if (!canSwitchEnvironment(window)) return
-  window.loadURL(address).catch((error) => {
-    if (error.code !== 'ERR_ABORTED') console.error(error.message)
-  })
-}
-
-function askForAddress(parent) {
-  if (!canSwitchEnvironment(parent)) return
+function askForAddress() {
+  if (!host?.canSwitchEnvironment()) return
   const prompt = new BrowserWindow({
-    parent,
-    modal: true,
-    title: '自定义地址',
-    width: 440,
-    height: 155,
-    useContentSize: true,
-    resizable: false,
+    parent: mainWindow, modal: true, title: '自定义地址',
+    width: 440, height: 155, useContentSize: true, resizable: false,
     webPreferences: { preload: path.join(__dirname, 'address-preload.cjs'), sandbox: true }
   })
   prompt.setMenu(null)
-  prompt.webContents.ipc.on('select-address', (_event, address) => {
+  prompt.webContents.ipc.on('select-address', (event, address) => {
+    if (event.senderFrame !== prompt.webContents.mainFrame || typeof address !== 'string') return
     const url = httpAddress(address)
     if (!url) return
     prompt.close()
-    openPage(parent, url)
+    host?.openWorkspace(url)
   })
   prompt.loadFile(path.join(__dirname, 'address.html'))
 }
@@ -84,12 +36,11 @@ function configureMenu() {
     menu.push({
       label: '调试',
       submenu: [{
-        id: 'switch-environment',
-        label: '切换环境',
+        id: 'switch-environment', label: '切换环境',
         submenu: [
-          { label: '开发环境（dev.jmin.win）', click: (_item, win) => openPage(win, development) },
-          { label: '生产环境（voex.jmin.win）', click: (_item, win) => openPage(win, production) },
-          { label: '自定义地址…', click: (_item, win) => askForAddress(win) }
+          { label: '开发环境（dev.jmin.win）', click: () => host?.openWorkspace(development) },
+          { label: '生产环境（voex.jmin.win）', click: () => host?.openWorkspace(production) },
+          { label: '自定义地址…', click: askForAddress }
         ]
       }]
     })
@@ -97,26 +48,44 @@ function configureMenu() {
   Menu.setApplicationMenu(menu.length ? Menu.buildFromTemplate(menu) : null)
 }
 
+function overlay() {
+  return {
+    color: nativeTheme.shouldUseDarkColors ? '#202124' : '#edeef0',
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#e4e5e7' : '#45474a',
+    height: barHeight
+  }
+}
+
 function createWindow() {
   const window = new BrowserWindow({
-    title: 'Voex',
-    width: 1200,
-    height: 800,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+    title: 'Voex', width: 1200, height: 800,
+    ...(process.platform === 'win32' && {
+      titleBarStyle: 'hidden', titleBarOverlay: overlay(), autoHideMenuBar: app.isPackaged
+    }),
+    webPreferences: {
+      preload: path.join(__dirname, 'tabbar-preload.cjs'),
+      sandbox: true, contextIsolation: true, nodeIntegration: false
+    }
   })
-  const address = app.isPackaged
-    ? production
-    : httpAddress(app.commandLine.getSwitchValue('url')) || development
-  openPage(window, address)
+  mainWindow = window
+  host = createTabs(window, production, isWorkspace => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('switch-environment')
+    if (item) item.enabled = isWorkspace
+  })
+  window.webContents.on('will-navigate', event => event.preventDefault())
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.once('closed', () => { host = undefined; mainWindow = undefined })
+  window.loadFile(path.join(__dirname, 'tabbar.html'))
+  host.openWorkspace(app.isPackaged ? production : httpAddress(app.commandLine.getSwitchValue('url')) || development)
 }
 
 app.whenReady().then(() => {
   configureMenu()
-  if (!app.isPackaged) app.on('browser-window-focus', updateEnvironmentMenu)
   createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  nativeTheme.on('updated', () => {
+    if (process.platform === 'win32') mainWindow?.setTitleBarOverlay(overlay())
   })
+  app.on('activate', () => { if (!mainWindow) createWindow() })
 })
 
 app.on('window-all-closed', () => {

@@ -424,7 +424,8 @@ export function useDocumentPage() {
         attachments.value = [];
         generation++;
         attachmentGeneration++;
-        if (isElectron) window.close();
+        if (window.voexTabs) window.voexTabs.closeDocument();
+        else if (isElectron) window.close();
         else await router.push(destination);
       } else await refreshTree();
     } catch (cause) {
