@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'">
+  <title>自定义地址</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+    body { margin: 20px; }
+    label { display: block; margin-bottom: 8px; }
+    input { box-sizing: border-box; width: 100%; padding: 7px; font: inherit; }
+    footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    button { padding: 4px 14px; font: inherit; }
+  </style>
+</head>
+<body>
+  <form>
+    <label for="address">网站地址</label>
+    <input id="address" name="address" type="url" required autofocus
+           pattern="[Hh][Tt][Tt][Pp][Ss]?://.+" title="请输入完整的 HTTP 或 HTTPS 地址"
+           placeholder="http://localhost:3500/app/">
+    <footer>
+      <button type="button" id="cancel">取消</button>
+      <button type="submit">切换</button>
+    </footer>
+  </form>
+</body>
+</html>

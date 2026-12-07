@@ -1,0 +1,15 @@
+{
+  "name": "voex-desktop",
+  "productName": "Voex",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "dev": "electron .",
+    "build": "electron-packager . Voex --out=dist --overwrite --asar"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.1"
+  }
+}
