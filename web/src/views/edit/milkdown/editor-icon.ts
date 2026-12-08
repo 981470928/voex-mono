@@ -1,4 +1,11 @@
-// Milkdown 工具栏接收 HTML 字符串，图标来自项目已注册的 SVG sprite。
+// Milkdown 会清理 <use> 引用，直接将项目 sprite 中的图形放入控件。
 export function editorIcon(name: string, size = 16): string {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><use href="#icon-${name}"></use></svg>`;
+  const sprite = document.getElementById('__svg__icons__dom__');
+  if (!(sprite instanceof SVGSVGElement)) return '';
+  const symbol = sprite.getElementById(`icon-${name}`);
+  if (!(symbol instanceof SVGSymbolElement)) return '';
+
+  const viewBox = symbol.getAttribute('viewBox') ?? '0 0 16 16';
+  const fill = symbol.getAttribute('fill') ?? 'currentColor';
+  return `<svg width="${size}" height="${size}" viewBox="${viewBox}" aria-hidden="true" focusable="false"><g fill="${fill}">${symbol.innerHTML}</g></svg>`;
 }
