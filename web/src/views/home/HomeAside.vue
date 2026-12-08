@@ -3,21 +3,15 @@
     <header class="home-aside__header">
       <div class="home-aside__brand">
         <img class="home-aside__logo" :src="logo" alt="" width="16" height="16" />
-        <label class="home-aside__team-label" for="workspace-team">当前团队</label>
-        <select
+        <VoexDropdown
           id="workspace-team"
-          class="home-aside__team-select"
-          :value="currentTeam?.team_key || ''"
+          label="当前团队"
+          :options="teamOptions"
+          :model-value="currentTeam?.team_key ?? ''"
+          :placeholder="teams.loading ? '正在加载团队…' : '选择团队'"
           :disabled="teams.loading || creating || busy"
-          @change="switchTeam"
-        >
-          <option v-if="!currentTeam" value="">
-            {{ teams.loading ? '正在加载团队…' : '选择团队' }}
-          </option>
-          <option v-for="team in teams.teams" :key="team.team_key" :value="team.team_key">
-            {{ team.name }}{{ team.kind === 'personal' ? ' · 个人' : '' }}
-          </option>
-        </select>
+          @update:model-value="switchTeam"
+        />
       </div>
     </header>
 
@@ -164,7 +158,15 @@
       </section> -->
     </div>
     <RouterLink class="home-aside__account" :to="{ name: 'profile' }" aria-label="账户资料">
-      <img v-if="authUser?.avator" :src="authUser.avator" alt="" width="28" height="28" />
+      <img
+        v-if="avatarUrl && !avatarFailed"
+        :key="avatarUrl"
+        :src="avatarUrl"
+        alt=""
+        width="28"
+        height="28"
+        @error="handleAvatarError"
+      />
       <span v-else class="home-aside__account-placeholder"
         ><SvgIcon name="users" :size="16"
       /></span>
@@ -188,6 +190,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import SvgIcon from '@/components/SvgIcon.vue';
+import VoexDropdown from '@/components/VoexDropdown.vue';
 import logo from '@/assets/image/voex-icon-white-16.png';
 import {
   queryProjects,
@@ -222,6 +225,23 @@ const { confirm } = useConfirm();
 const currentTeam = computed(() =>
   teams.resolve(typeof route.query.team_key === 'string' ? route.query.team_key : undefined)
 );
+const teamOptions = computed(() =>
+  teams.teams.map((team) => ({
+    value: team.team_key,
+    label: team.kind === 'personal' ? `${team.name} · 个人` : team.name,
+  }))
+);
+const avatarUrl = computed(() => authUser.value?.avator?.trim() ?? '');
+const avatarFailed = ref(false);
+watch(avatarUrl, () => {
+  avatarFailed.value = false;
+});
+function handleAvatarError(event: Event) {
+  if ((event.currentTarget as HTMLImageElement).getAttribute('src') === avatarUrl.value) {
+    avatarFailed.value = true;
+  }
+}
+
 const projects = ref<ProjectInfo[]>([]);
 const loading = ref(true);
 const creating = ref(false);
@@ -512,17 +532,15 @@ function openCreateProject() {
   });
 }
 
-async function switchTeam(event: Event) {
-  const input = event.target as HTMLSelectElement;
+async function switchTeam(teamKey: string) {
   const target =
     route.name === 'trash' || route.name === 'search' || route.name === 'inbox'
       ? route.name
       : 'recent';
   await router.push({
     name: target,
-    query: { team_key: input.value },
+    query: { team_key: teamKey },
   });
-  input.value = currentTeam.value?.team_key ?? '';
 }
 watch([() => route.fullPath, loading, creating, busy], () => {
   contextMenuOpen.value = false;
@@ -608,30 +626,6 @@ const mainItems = [
   gap 8px
   min-width 0
   width 100%
-
-.home-aside__team-label
-  position absolute
-  width 1px
-  height 1px
-  overflow hidden
-  clip-path inset(50%)
-
-.home-aside__team-select
-  width 100%
-  min-width 0
-  height 32px
-  border 1px solid var(--color-border-translucent-strong)
-  border-radius 6px
-  padding 0 6px
-  background var(--color-bg-secondary)
-  color var(--color-text-primary)
-  font inherit
-  cursor pointer
-  &:hover:not(:disabled)
-    background var(--color-bg-quaternary)
-  &:disabled
-    opacity .5
-    cursor not-allowed
 
 .home-aside__logo
   display block
