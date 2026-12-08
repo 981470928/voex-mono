@@ -11,6 +11,7 @@ import {
   type NodeViewConstructor,
 } from '@milkdown/kit/prose/view';
 import { $prose, $view } from '@milkdown/kit/utils';
+import { isMobile } from '@/utils/platform';
 import { createResizableImages } from './image-resize';
 import { FILE_UPLOAD_MESSAGE, hasOtherFiles } from './editor-paste';
 import type { createImageImport } from './image-import';
@@ -164,13 +165,20 @@ export function createEditorContent(options: EditorContentOptions): EditorConten
         props: {
           handleDOMEvents: {
             drop: (_view, event) => {
-              if (!isReadonly()) return false;
+              if (!isReadonly() && !(isMobile && event.dataTransfer?.files.length)) return false;
               event.preventDefault();
               return true;
             },
           },
-          handleDrop(view, event, _slice, moved) {
+          handleDrop(view, event, slice, moved) {
             if (isReadonly()) return true;
+            if (isMobile) {
+              let hasImage = false;
+              slice.content.descendants((node) => {
+                if (node.type.name === 'image') hasImage = true;
+              });
+              if (hasImage) return true;
+            }
             if (moved || view.dragging || !hasOtherFiles(event.dataTransfer?.files)) return false;
             options.onError(FILE_UPLOAD_MESSAGE);
             return true;

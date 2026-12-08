@@ -1,0 +1,5 @@
+node_modules/
+dist/
+incoming/
+public/downloads/*.exe
+public/downloads/*.zip

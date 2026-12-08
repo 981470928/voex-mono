@@ -1,6 +1,8 @@
 <template>
-  <section class="recent-page" aria-label="最近文件">
-    <header class="recent-page__header"><h1 class="recent-page__title">最近文件</h1></header>
+  <section class="recent-page" :class="{ 'recent-page--mobile': isMobile }" aria-label="最近文件">
+    <header v-if="!isMobile" class="recent-page__header">
+      <h1 class="recent-page__title">最近文件</h1>
+    </header>
     <FileList
       ref="fileList"
       :entries="entries"
@@ -14,18 +16,59 @@
       refresh-label="刷新最近文件"
       error-title="最近文件加载失败"
       empty-title="还没有最近查看的文件"
-      empty-description="从侧边栏选择项目并打开文件，或访问分享链接，查看记录会显示在这里。"
+      :empty-description="
+        isMobile
+          ? '在「项目」中打开一篇文档，就能在这里继续阅读。'
+          : '从侧边栏选择项目并打开文件，或访问分享链接，查看记录会显示在这里。'
+      "
       empty-icon="clock-outline"
       time-label="最近查看"
       type-label="访问权限"
       @refresh="load"
       @action="selectEntryMenu"
     >
-      <template #navigation
-        ><p class="recent-page__description">
+      <template #navigation>
+        <h1 v-if="isMobile" class="recent-page__mobile-title">最近打开</h1>
+        <p v-else class="recent-page__description">
           最多保留最近 {{ limit }} 条查看记录，包含项目文件和分享文件。
-        </p></template
-      >
+        </p>
+      </template>
+      <template #mobile-feature="{ entry, remaining }">
+        <RouterLink
+          v-if="entry.location"
+          class="recent-page__resume"
+          :to="entry.location"
+          :aria-label="`继续阅读 ${entry.name}`"
+        >
+          <span class="recent-page__resume-info">
+            <span class="recent-page__resume-action"
+              ><SvgIcon name="book-open" :size="16" aria-hidden="true" />继续阅读</span
+            >
+            <strong class="recent-page__resume-title">{{ entry.name }}</strong>
+            <span class="recent-page__resume-meta">
+              <span>{{ entry.typeLabel }}</span>
+              <template v-if="entry.updated_at">
+                <span aria-hidden="true">·</span>
+                <time :datetime="entry.updated_at">{{
+                  formatMobileFileTime(entry.updated_at)
+                }}</time>
+              </template>
+            </span>
+          </span>
+          <span class="recent-page__book" aria-hidden="true">
+            <span class="recent-page__book-cover">
+              <DocumentCover v-if="entry.coverHash" :file-key="entry.key" :hash="entry.coverHash">
+                <SvgIcon name="page" :size="28" />
+              </DocumentCover>
+              <SvgIcon v-else name="page" :size="28" />
+            </span>
+          </span>
+        </RouterLink>
+        <div v-if="remaining" class="recent-page__history">
+          <h2>浏览记录</h2>
+          <span>{{ remaining }} 篇</span>
+        </div>
+      </template>
     </FileList>
   </section>
 </template>
@@ -34,6 +77,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import FileList from '@/components/files/FileList.vue';
+import DocumentCover from '@/components/files/DocumentCover.vue';
+import SvgIcon from '@/components/SvgIcon.vue';
 import type { FileListEntry } from '@/components/files/types';
 import {
   queryRecentFiles,
@@ -50,7 +95,8 @@ import { useNotificationStore } from '@/stores/notification';
 import { usePermissionStore } from '@/stores/permission';
 import { useTeamStore } from '@/stores/team';
 import { authUser } from '@/service/auth-session';
-import { desktopLocation } from '@/utils/workspace';
+import { desktopLocation, formatMobileFileTime } from '@/utils/workspace';
+import { isMobile } from '@/utils/platform';
 import { errorMessage } from '@/utils/error';
 import { MessageType } from '@/constant/status';
 
@@ -100,17 +146,21 @@ let disposed = false;
 const entries = computed<RecentEntry[]>(() =>
   items.value.map((file) => {
     const access = permission.recent(file);
+    const source = access.directory ? file.path?.project_name || '项目文件' : '分享文件';
+    const permissionLabel = access.write ? '可编辑' : '只读';
     return {
       key: file.file_key,
       coverHash: access.read ? file.cover_hash : undefined,
       kind: 'document',
       name: file.file_name,
-      typeLabel: access.read ? (access.write ? '可编辑' : '只读') : '不可访问',
+      typeLabel: access.read ? (isMobile ? source : permissionLabel) : '不可访问',
       description: !access.read
         ? '权限已变更或分享已撤销'
-        : access.directory
-          ? '项目文件'
-          : '分享文件',
+        : isMobile
+          ? undefined
+          : access.directory
+            ? '项目文件'
+            : '分享文件',
       updated_at: file.viewed_at,
       location: access.read
         ? { name: access.directory ? 'edit' : 'recent-file', params: { file_key: file.file_key } }
@@ -314,4 +364,140 @@ onBeforeUnmount(() => {
     font-size 12px
     line-height 20px
     overflow-wrap anywhere
+
+  &--mobile
+    display block
+    height auto
+    overflow visible
+
+    :deep(.file-list__toolbar)
+      padding-top 6px
+      padding-bottom 16px
+
+  &__mobile-title
+    margin 0
+    color var(--color-text-primary)
+    font-size 32px
+    font-weight 700
+    letter-spacing -.04em
+    line-height 1.25
+
+  &__resume
+    display grid
+    grid-template-columns minmax(0, 1fr) clamp(58px, 19vw, 84px)
+    align-items center
+    gap 16px
+    min-height 130px
+    padding 19px 23px 19px 18px
+    overflow hidden
+    border 1px solid unquote('color-mix(in srgb, var(--color-link-primary) 19%, var(--color-border-translucent))')
+    border-radius 18px
+    background unquote('linear-gradient(112deg, color-mix(in srgb, var(--color-link-primary) 9%, var(--color-bg-panel)), color-mix(in srgb, var(--color-accent) 22%, var(--color-bg-panel)))')
+    color var(--color-text-primary)
+    text-decoration none
+    touch-action manipulation
+    -webkit-touch-callout none
+    &:active
+      filter brightness(.94)
+    &:focus-visible
+      outline 2px solid var(--color-link-primary)
+      outline-offset -2px
+
+  &__resume-info
+    display flex
+    flex-direction column
+    align-items flex-start
+    min-width 0
+
+  &__resume-action
+    display inline-flex
+    align-items center
+    gap 7px
+    color var(--color-link-primary)
+    font-size 13px
+    font-weight 600
+    line-height 1.4
+
+  &__resume-title
+    display -webkit-box
+    -webkit-box-orient vertical
+    -webkit-line-clamp 2
+    overflow hidden
+    overflow-wrap anywhere
+    margin 9px 0 7px
+    font-size 22px
+    font-weight 650
+    letter-spacing -.035em
+    line-height 1.3
+
+  &__resume-meta
+    display flex
+    flex-wrap wrap
+    gap 0 6px
+    max-width 100%
+    color var(--color-text-secondary)
+    font-size 12px
+    line-height 1.6
+    > span:first-child
+      max-width 100%
+      overflow hidden
+      text-overflow ellipsis
+      white-space nowrap
+    time
+      white-space nowrap
+
+  &__book
+    position relative
+    display block
+    aspect-ratio .78
+    width 100%
+    isolation isolate
+    &::before, &::after
+      content ''
+      position absolute
+      inset 0
+      border-radius 4px 7px 7px 4px
+    &::before
+      transform translate(6px, 3px) rotate(8deg)
+      background unquote('color-mix(in srgb, var(--color-link-primary) 43%, var(--color-bg-panel))')
+    &::after
+      transform translate(2px, 2px) rotate(2deg)
+      background unquote('color-mix(in srgb, var(--color-link-primary) 63%, var(--color-bg-panel))')
+
+  &__book-cover
+    position absolute
+    inset 0
+    z-index 1
+    display grid
+    place-items center
+    overflow hidden
+    border 1px solid unquote('color-mix(in srgb, var(--color-brand-text) 20%, transparent)')
+    border-radius 4px 7px 7px 4px
+    background var(--color-brand-bg)
+    color var(--color-brand-text)
+    box-shadow 0 4px 12px unquote('color-mix(in srgb, var(--color-black) 18%, transparent)')
+    transform rotate(-6deg)
+    &::after
+      content ''
+      position absolute
+      inset 0 auto 0 5px
+      width 1px
+      background unquote('color-mix(in srgb, var(--color-brand-text) 28%, transparent)')
+
+  &__history
+    display flex
+    align-items baseline
+    justify-content space-between
+    gap 10px
+    margin 25px 0 6px
+    h2
+      margin 0
+      color var(--color-text-primary)
+      font-size 18px
+      font-weight 650
+      letter-spacing -.025em
+      line-height 1.45
+    span
+      color var(--color-text-tertiary)
+      font-size 13px
 </style>

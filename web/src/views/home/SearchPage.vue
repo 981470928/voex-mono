@@ -1,12 +1,20 @@
 <template>
-  <section class="search-page" aria-label="文档搜索">
+  <section class="search-page" :class="{ 'search-page--mobile': isMobile }" aria-label="文档搜索">
     <header class="search-page__header"><h1 class="search-page__title">搜索</h1></header>
-    <div class="search-page__search">
-      <SvgIcon class="search-page__search-icon" name="search" :size="14" />
+    <div class="search-page__search" role="search">
+      <SvgIcon
+        class="search-page__search-icon"
+        name="search"
+        :size="isMobile ? 20 : 14"
+        aria-hidden="true"
+      />
       <input
+        ref="searchInput"
         class="search-page__input"
-        type="text"
-        placeholder="搜索当前团队的文档名称与正文"
+        :type="isMobile ? 'search' : 'text'"
+        :placeholder="isMobile ? '搜索文档名称或正文' : '搜索当前团队的文档名称与正文'"
+        enterkeyhint="search"
+        :aria-describedby="isMobile && !queryReady ? 'mobile-search-hint' : undefined"
         aria-label="搜索文档"
         autocomplete="off"
         maxlength="100"
@@ -16,9 +24,22 @@
         @compositionend="endComposition"
         @keydown.enter="handleEnter"
       />
-      <span class="search-page__hint">至少 2 个字符</span>
+      <button
+        v-if="isMobile && query"
+        type="button"
+        class="search-page__clear"
+        aria-label="清空搜索"
+        @click="clearQuery"
+      >
+        <SvgIcon name="close" :size="16" aria-hidden="true" />
+      </button>
+      <span v-if="!isMobile" class="search-page__hint">至少 2 个字符</span>
     </div>
+    <p v-if="isMobile && !queryReady" id="mobile-search-hint" class="search-page__mobile-hint">
+      输入至少 2 个字符，在当前团队中搜索。
+    </p>
     <FileList
+      v-if="!isMobile || (queryReady && !composing)"
       :entries="entries"
       :total="total"
       :loading="loading"
@@ -40,7 +61,7 @@
       @page="changePage"
       @action="selectEntryMenu"
     >
-      <template #navigation
+      <template v-if="!isMobile" #navigation
         ><p class="search-page__description">
           在「{{ currentTeam?.name ?? '个人团队' }}」内搜索文档名称与正文，结果按匹配度排序。
         </p></template
@@ -59,6 +80,7 @@ import { searchDocuments, type SearchHit } from '@/service/api/search-api';
 import type { ContextMenuItem } from '@/plugins/context-menu';
 import { useTeamStore } from '@/stores/team';
 import { desktopLocation } from '@/utils/workspace';
+import { isMobile } from '@/utils/platform';
 import { errorMessage } from '@/utils/error';
 
 interface SearchEntry extends FileListEntry {
@@ -69,6 +91,7 @@ const route = useRoute();
 const router = useRouter();
 const teams = useTeamStore();
 
+const searchInput = ref<HTMLInputElement>();
 const query = ref('');
 const items = ref<SearchHit[]>([]);
 const total = ref(0);
@@ -78,7 +101,7 @@ const loading = ref(false);
 const loadError = ref('');
 let controller: AbortController | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let composing = false;
+const composing = ref(false);
 let compositionEndedAt = -Infinity;
 let disposed = false;
 
@@ -127,6 +150,13 @@ function selectEntryMenu(value: string, selected: SearchEntry) {
   }
 }
 
+function clearQuery() {
+  query.value = '';
+  composing.value = false;
+  scheduleSearch();
+  searchInput.value?.focus({ preventScroll: true });
+}
+
 function updateQuery(event: Event) {
   query.value = (event.target as HTMLInputElement).value;
   scheduleSearch();
@@ -149,7 +179,7 @@ function resetResults() {
 function scheduleSearch() {
   cancelPending();
   resetResults();
-  if (!composing && queryReady.value) {
+  if (!composing.value && queryReady.value) {
     loading.value = true;
     timer = setTimeout(() => {
       loading.value = false;
@@ -159,18 +189,19 @@ function scheduleSearch() {
 }
 
 function startComposition() {
-  composing = true;
+  composing.value = true;
   cancelPending();
 }
 
 function endComposition(event: CompositionEvent) {
-  composing = false;
+  query.value = (event.target as HTMLInputElement).value;
+  composing.value = false;
   compositionEndedAt = event.timeStamp;
   scheduleSearch();
 }
 
 function handleEnter(event: KeyboardEvent) {
-  if (event.isComposing || composing || event.timeStamp - compositionEndedAt < 50) {
+  if (event.isComposing || composing.value || event.timeStamp - compositionEndedAt < 50) {
     event.preventDefault();
     return;
   }
@@ -219,7 +250,7 @@ onMounted(() => {
 watch(
   () => currentTeam.value?.team_key,
   () => {
-    if (queryReady.value) {
+    if (!composing.value && queryReady.value) {
       page.value = 1;
       void load();
     }
@@ -294,4 +325,72 @@ onBeforeUnmount(() => {
     font-size 12px
     line-height 20px
     overflow-wrap anywhere
+
+.search-page--mobile
+  display block
+  height auto
+  min-height 100%
+  overflow visible
+
+  .search-page__header
+    min-height 0
+    padding 14px var(--mobile-inset, 20px) 16px
+    border 0
+
+  .search-page__title
+    color var(--color-text-primary)
+    font-size 32px
+    font-weight 680
+    line-height 1.2
+    letter-spacing -.03em
+
+  .search-page__search
+    gap 8px
+    min-height 48px
+    margin 0 var(--mobile-inset, 20px) 12px
+    padding 0 4px 0 14px
+    border 0
+    border-radius 14px
+    background var(--color-bg-secondary)
+
+    &:focus-within
+      outline 2px solid var(--color-link-primary)
+      outline-offset 2px
+
+  .search-page__input
+    height 48px
+    padding 0
+    border 0
+    border-radius 0
+    appearance none
+    background transparent
+    font-size 16px
+
+    &::-webkit-search-cancel-button
+      appearance none
+
+    &::placeholder
+      color var(--color-text-tertiary)
+
+  .search-page__clear
+    display grid
+    flex none
+    width 44px
+    height 44px
+    padding 0
+    place-items center
+    border 0
+    border-radius 12px
+    background transparent
+    color var(--color-text-secondary)
+    cursor pointer
+
+    &:active
+      background var(--color-bg-quaternary)
+
+  .search-page__mobile-hint
+    margin 0 var(--mobile-inset, 20px)
+    color var(--color-text-tertiary)
+    font-size 13px
+    line-height 1.5
 </style>

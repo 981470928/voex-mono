@@ -4,6 +4,7 @@
     class="milkdown-editor"
     :class="{
       'milkdown-editor--readonly': readonly,
+      'milkdown-editor--mobile': isMobile,
       'milkdown-editor--diff-preview': !!diffPreview,
       'milkdown-editor--floating-navigation': floatingNavigation,
       'milkdown-editor--outline': showOutline,
@@ -18,9 +19,14 @@
         @select="scrollToOutline"
       />
     </div>
-    <div class="milkdown-editor__document">
+    <div
+      class="milkdown-editor__document"
+      @click.capture="previewImage"
+      @keydown.enter.capture="previewImage"
+      @keydown.space.capture="previewImage"
+    >
       <div
-        v-if="(!readonly || loading) && showToolbar"
+        v-if="!isMobile && (!readonly || loading) && showToolbar"
         ref="toolbarRef"
         class="milkdown-editor__toolbar"
         role="group"
@@ -257,6 +263,15 @@
       </Teleport>
       <Milkdown :inert="loading" :aria-hidden="loading" />
     </div>
+    <VoexModal
+      v-if="imagePreview"
+      :model-value="true"
+      title="图片预览"
+      width="100%"
+      @close="imagePreview = null"
+    >
+      <img class="milkdown-image-preview" :src="imagePreview.src" :alt="imagePreview.alt" />
+    </VoexModal>
     <div v-if="supportsMinimap && showMinimap" class="milkdown-editor__minimap-anchor">
       <DocumentMinimap
         :source-root="editorRoot"
@@ -275,6 +290,7 @@
 import { createRichTextSchema } from '@voex/editor-schema/rich-text';
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue';
 import SvgIcon from '@/components/SvgIcon.vue';
+import { VoexModal } from '@/plugins/voex-modal';
 import ColorPicker from '@/components/ColorPicker.vue';
 import FontFamilyPicker from './FontFamilyPicker.vue';
 import { createFontFamilyExtension } from './font-family';
@@ -399,6 +415,7 @@ const props = withDefaults(
     documentKey?: string;
     allowAttachments?: boolean;
     onPreviewAttachment?: (file: FileInfo) => void;
+    onDownloadAttachment?: (file: FileInfo) => void;
     readonly?: boolean;
     loading?: boolean;
     showToolbar?: boolean;
@@ -420,13 +437,14 @@ const props = withDefaults(
     documentKey: '',
     allowAttachments: true,
     onPreviewAttachment: undefined,
+    onDownloadAttachment: undefined,
     readonly: false,
     loading: false,
     showToolbar: true,
     showOutline: true,
     showMinimap: true,
     floatingNavigation: false,
-    codeMirrorEnabled: true,
+    codeMirrorEnabled: !isMobile,
     diffAfter: undefined,
     commentThreads: undefined,
     selectedComment: undefined,
@@ -641,9 +659,29 @@ function collaborationCursor(user: { name?: unknown; color?: unknown }) {
   return cursor;
 }
 
+const imagePreview = shallowRef<{ src: string; alt: string } | null>(null);
+
+function previewImage(event: Event) {
+  const image = event.target;
+  if (
+    !isMobile ||
+    !(image instanceof HTMLImageElement) ||
+    !image.matches('.milkdown-editor__image-media, .milkdown-card__image') ||
+    image.closest('a') ||
+    !image.complete ||
+    !image.naturalWidth
+  )
+    return;
+  event.preventDefault();
+  event.stopPropagation();
+  image.focus({ preventScroll: true });
+  imagePreview.value = { src: image.currentSrc || image.src, alt: image.alt };
+}
+
+const componentControlsReadonly = () => isMobile || props.readonly;
 const imageImport = createImageImport({
   loadRemoteImage: (url, signal) => fetchRemoteImage(props.documentKey, url, signal),
-  readonly: () => props.readonly,
+  readonly: componentControlsReadonly,
   attachments: () => props.attachments,
   documentKey: () => props.documentKey,
   importFiles: (files) => {
@@ -690,9 +728,12 @@ const content = createEditorContent({
   },
 });
 const emojiExtension = createEmojiExtension();
-const latexExtension = createLatexExtension({ readonly: () => props.readonly, onEdit: openLatex });
+const latexExtension = createLatexExtension({
+  readonly: componentControlsReadonly,
+  onEdit: openLatex,
+});
 const mermaidExtension = createMermaidExtension({
-  readonly: () => props.readonly,
+  readonly: componentControlsReadonly,
   onEdit: openMermaid,
 });
 const richText = createRichTextSchema();
@@ -702,7 +743,7 @@ const fontFamilies = createFontFamilyExtension((message) => {
   if (!disposed) notification.show(message, 'error');
 });
 const tables = createEditorTables({
-  readonly: () => props.readonly,
+  readonly: componentControlsReadonly,
   collaborative: () => !!props.collaboration,
   documentKey: () => props.documentKey,
 });
@@ -728,7 +769,7 @@ const interactions = createEditorInteractions({
   onAttachment: () => void uploadAndInsertAttachments(),
   onFootnote: (ctx) => insertFootnote(ctx, !!props.collaboration),
   onLink: editLink,
-  onComment: props.commentThreads ? () => emit('comment-new') : undefined,
+  onComment: !isMobile && props.commentThreads ? () => emit('comment-new') : undefined,
   onPexels: openPexels,
   onCardList: insertCardList,
   onKanban: insertKanban,
@@ -795,6 +836,7 @@ const unsubscribeSearch = search.controller.subscribe(() => {
 const searchCanReplace = computed(() => !props.readonly && ready.value);
 
 function openSearch() {
+  if (isMobile) return;
   const editor = editorRef.value;
   if (disposed || !ready.value || !editor || editor.status !== EditorStatus.Created) return;
   if (searchOpen.value) {
@@ -835,7 +877,7 @@ function handleSearchHotkey(event: KeyboardEvent) {
   event.preventDefault();
   openSearch();
 }
-document.addEventListener('keydown', handleSearchHotkey);
+if (!isMobile) document.addEventListener('keydown', handleSearchHotkey);
 
 function toggleToolbarMenu(kind: 'insert' | 'assets', event: MouseEvent | KeyboardEvent) {
   if (!canEdit() || props.loading || !ready.value) return;
@@ -1097,6 +1139,7 @@ function syncSelection(ctx: Ctx, selection?: Selection, focused?: boolean) {
 }
 
 function refreshToolbar(ctx: Ctx) {
+  if (isMobile) return;
   toolbarFontSize.value = fontSizes.selected(ctx);
   toolbarFontFamily.value = fontFamilies.selected(ctx);
   componentInsertionBlocked.value = inCardText(ctx.get(editorViewCtx).state.selection);
@@ -1449,6 +1492,7 @@ async function insertPexelsPhoto(photo: PexelsPhoto) {
 async function uploadAndInsertAttachments(accept: string = FILE_ACCEPT.ALL) {
   const editor = editorRef.value;
   if (
+    isMobile ||
     !canEdit(editor) ||
     !canInsertComponent(editor) ||
     uploading.value ||
@@ -1733,11 +1777,9 @@ function applyMenuColor(color: string | null) {
 
 const { loading: initializing } = useEditor((root) => {
   const extension = createAttachmentExtension(
-    (hash) => props.attachments.some((file) => file.hash === hash),
-    (file) => {
-      const attachment = props.attachments.find((item) => item.hash === file.hash);
-      if (attachment) props.onPreviewAttachment?.(attachment);
-    },
+    (hash) => props.attachments.find((file) => file.hash === hash),
+    props.onPreviewAttachment,
+    props.onDownloadAttachment,
     {
       readonly: () => props.readonly,
       loadFile: (hash, signal) => {
@@ -1837,7 +1879,7 @@ const { loading: initializing } = useEditor((root) => {
     )
     .use(cards.plugins)
     .use(kanban.plugins)
-    .use(columnResizingPlugin)
+    .use(isMobile ? [] : columnResizingPlugin)
     .use(gfm)
     .use(props.collaboration ? collab : history)
     .use(upload)
@@ -1857,8 +1899,12 @@ const { loading: initializing } = useEditor((root) => {
     .use(tables.plugins)
     .use(codeBlocks.plugins)
     .use(footnoteNavigation)
-    .use(props.commentThreads ? commentHighlightPlugin((id) => emit('comment-open', id)) : [])
-    .use(search.plugins)
+    .use(
+      !isMobile && props.commentThreads
+        ? commentHighlightPlugin((id) => emit('comment-open', id))
+        : []
+    )
+    .use(isMobile ? [] : search.plugins)
     .use(diffPreview?.plugins ?? [])
     .use(selectionPlugin)
     .use(trailing)
@@ -2056,7 +2102,7 @@ function insertImportedFile(ctx: Ctx, file: FileInfo): boolean {
 }
 
 function insertAttachment(file: FileInfo): boolean {
-  if (disposed || props.readonly || !props.allowAttachments) return false;
+  if (isMobile || disposed || props.readonly || !props.allowAttachments) return false;
   const editor = editorRef.value;
   const extension = attachmentExtensionRef.value;
   if (!editor || !extension || editor.status !== EditorStatus.Created) {
@@ -2104,7 +2150,7 @@ function setMarkdown(markdown: string) {
 
 function refreshCommentHighlights() {
   const editor = editorRef.value;
-  if (!props.commentThreads || editor?.status !== EditorStatus.Created) return;
+  if (isMobile || !props.commentThreads || editor?.status !== EditorStatus.Created) return;
   editor.action((ctx) =>
     updateCommentHighlights(
       ctx.get(editorViewCtx),
@@ -2152,6 +2198,12 @@ defineExpose({
 </script>
 
 <style lang="stylus">
+.milkdown-image-preview
+  display block
+  width 100%
+  max-height calc(100dvh - 120px)
+  object-fit contain
+
 .milkdown-comment
   text-decoration underline
   text-decoration-color var(--color-accent)
@@ -3302,6 +3354,28 @@ defineExpose({
 
     &:active
       cursor grabbing
+
+  &--mobile
+    .milkdown-editor__image-media, .milkdown-card__image
+      cursor zoom-in
+    .milkdown-mermaid
+      padding-top 16px
+    .milkdown-editor__link-popover
+      box-sizing border-box
+      max-width calc(100vw - 16px)
+      .button button, .input-area, .link-display
+        box-sizing border-box
+        min-height 44px
+      .button button
+        min-width 44px
+      .input-area
+        width 100%
+        font-size 16px
+      .link-display
+        flex 1 1 auto
+        line-height 32px
+    .milkdown-editor__slash
+      max-height unquote('min(320px, 40dvh)')
 
   &--readonly
     .milkdown-editor__popover, .milkdown-editor__block

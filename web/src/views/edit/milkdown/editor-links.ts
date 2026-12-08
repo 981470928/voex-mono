@@ -13,6 +13,7 @@ import { linkAttr, linkSchema, sanitizeLinkHref } from '@milkdown/kit/preset/com
 import type { Mark, Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { PluginView } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
+import { isMobile } from '@/utils/platform';
 import { editorIcon } from './editor-icon';
 import { markdownLinkInputRules } from './markdown-input';
 import {
@@ -27,7 +28,7 @@ interface LinkRange {
   to: number;
 }
 
-// 7.22 的官方 preview view 由公开的 linkPreviewTooltip 配置创建；仅适配 hover 触发。
+// 复用官方链接浮层的内容和定位，桌面悬停、手机点按都可触发。
 interface PreviewView extends PluginView {
   show: (mark: Mark, from: number, to: number, rect: DOMRect) => void;
   hide: () => void;
@@ -239,6 +240,11 @@ export function createEditorLinks(options: {
       const openLink = (view: EditorView, event: MouseEvent) => {
         const anchor = anchorAt(view, event.target);
         if (!anchor) return false;
+        if (isMobile) {
+          event.preventDefault();
+          showPreview(view, anchor);
+          return true;
+        }
         if (anchor.hasAttribute('data-voex-file-reference')) {
           event.preventDefault();
           return true;
@@ -259,7 +265,10 @@ export function createEditorLinks(options: {
         range.selectNodeContents(element);
         selection?.removeAllRanges();
         selection?.addRange(range);
-        options.notify('已选中链接，请按 Ctrl/Cmd + C 复制', 'info');
+        options.notify(
+          isMobile ? '已选中链接，长按可复制' : '已选中链接，请按 Ctrl/Cmd + C 复制',
+          'info'
+        );
       };
       const copyLink = async () => {
         const anchor = previewElement?.querySelector<HTMLAnchorElement>('.link-display');
@@ -395,8 +404,10 @@ export function createEditorLinks(options: {
           },
           { capture: true, signal }
         );
-        element.addEventListener('mouseenter', clearHideTimer, { signal });
-        element.addEventListener('mouseleave', scheduleHide, { signal });
+        if (!isMobile) {
+          element.addEventListener('mouseenter', clearHideTimer, { signal });
+          element.addEventListener('mouseleave', scheduleHide, { signal });
+        }
         element.addEventListener('focusout', scheduleHide, { signal });
         return () => controller.abort();
       };
@@ -407,13 +418,14 @@ export function createEditorLinks(options: {
           ...spec.props,
           handleDOMEvents: {
             mousemove: (view, event) => {
+              if (isMobile) return false;
               const anchor = anchorAt(view, event.target);
               if (anchor) showPreview(view, anchor);
               else scheduleHide();
               return false;
             },
             mouseleave: () => {
-              scheduleHide();
+              if (!isMobile) scheduleHide();
               return false;
             },
             focusin: (view, event) => {
@@ -424,7 +436,7 @@ export function createEditorLinks(options: {
             mousedown: (view, event) => {
               if (
                 anchorAt(view, event.target) &&
-                (!canEdit(view) || event.ctrlKey || event.metaKey)
+                (isMobile || !canEdit(view) || event.ctrlKey || event.metaKey)
               ) {
                 event.preventDefault();
                 return true;
@@ -440,6 +452,14 @@ export function createEditorLinks(options: {
             },
             keydown: (view, event) => {
               const anchor = anchorAt(view, event.target);
+              if (isMobile && anchor && ['Enter', ' '].includes(event.key) && !event.isComposing) {
+                event.preventDefault();
+                showPreview(view, anchor);
+                previewElement
+                  ?.querySelector<HTMLElement>('.link-display')
+                  ?.focus({ preventScroll: true });
+                return true;
+              }
               if (anchor && event.key === 'Enter' && !event.isComposing) {
                 event.preventDefault();
                 if (anchor.hasAttribute('data-voex-file-reference')) return true;
@@ -461,6 +481,21 @@ export function createEditorLinks(options: {
           const controller = new AbortController();
           const { signal } = controller;
           const document = view.dom.ownerDocument;
+          if (isMobile)
+            document.addEventListener(
+              'keydown',
+              (event) => {
+                if (
+                  event.key === 'Escape' &&
+                  !event.isComposing &&
+                  previewElement?.dataset.show === 'true'
+                ) {
+                  hidePreview();
+                  event.preventDefault();
+                }
+              },
+              { signal }
+            );
           document.addEventListener(
             'pointerdown',
             (event) => {
@@ -474,6 +509,11 @@ export function createEditorLinks(options: {
             },
             { capture: true, signal }
           );
+          const dismissAfterLayoutChange = () => {
+            // 手机键盘弹出可能同时触发视口缩放和滚动，编辑中的链接输入框应保持打开。
+            if (isMobile && editElement?.dataset.show === 'true') return;
+            hideAll();
+          };
           document.addEventListener(
             'scroll',
             (event) => {
@@ -483,12 +523,12 @@ export function createEditorLinks(options: {
                 (editElement?.contains(target) || previewElement?.contains(target))
               )
                 return;
-              hideAll();
+              dismissAfterLayoutChange();
             },
             { capture: true, passive: true, signal }
           );
           document.defaultView?.addEventListener('blur', hideAll, { signal });
-          document.defaultView?.addEventListener('resize', hideAll, { signal });
+          document.defaultView?.addEventListener('resize', dismissAfterLayoutChange, { signal });
           return {
             update(current, previous) {
               instance.update?.(current, previous);

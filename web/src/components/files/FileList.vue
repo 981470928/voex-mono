@@ -1,9 +1,23 @@
 <template>
-  <div class="file-list">
+  <div class="file-list" :class="{ 'file-list--mobile': isMobile }">
     <div class="file-list__toolbar">
-      <div class="file-list__navigation"><slot name="navigation" /></div>
+      <div class="file-list__navigation">
+        <slot name="navigation">
+          <span v-if="isMobile && !loading && !error" class="file-list__count">{{ total }} 项</span>
+        </slot>
+      </div>
       <div class="file-list__tools">
-        <div class="file-list__view" role="group" aria-label="展示方式">
+        <button
+          v-if="isMobile"
+          class="file-list__icon-button file-list__tool"
+          type="button"
+          :aria-label="view === 'list' ? '切换为网格布局' : '切换为列表布局'"
+          :title="view === 'list' ? '切换为网格布局' : '切换为列表布局'"
+          @click="setView(view === 'list' ? 'grid' : 'list')"
+        >
+          <SvgIcon :name="view === 'list' ? 'grid' : 'list'" :size="18" />
+        </button>
+        <div v-else class="file-list__view" role="group" aria-label="展示方式">
           <button
             v-for="mode in viewModes"
             :key="mode.value"
@@ -27,7 +41,7 @@
           :disabled="loading || busy"
           @click="refresh"
         >
-          <SvgIcon name="refresh" :size="14" />
+          <SvgIcon name="refresh" :size="isMobile ? 18 : 14" />
         </button>
       </div>
     </div>
@@ -60,14 +74,27 @@
         <slot name="empty-actions" />
       </div>
       <template v-else>
-        <div v-if="view === 'list'" class="file-list__heading" aria-hidden="true">
+        <div
+          v-if="featuredEntry"
+          class="file-list__featured"
+          :data-entry-key="featuredEntry.key"
+          @contextmenu.prevent
+          @keydown="handleEntryKeydown($event, featuredEntry)"
+        >
+          <slot name="mobile-feature" :entry="featuredEntry" :remaining="listedEntries.length" />
+        </div>
+        <div v-if="!isMobile && view === 'list'" class="file-list__heading" aria-hidden="true">
           <span>名称</span><span class="file-list__type">{{ typeLabel }}</span>
           <span class="file-list__time">{{ timeLabel }}</span
-          ><span>操作</span>
+          ><span v-if="!isMobile">操作</span>
         </div>
-        <ul class="file-list__entries" :class="`file-list__entries--${view}`">
+        <ul
+          v-if="listedEntries.length"
+          class="file-list__entries"
+          :class="`file-list__entries--${view}`"
+        >
           <li
-            v-for="entry in entries"
+            v-for="entry in listedEntries"
             :key="entry.kind + '-' + entry.key"
             class="file-list__entry"
             :class="{
@@ -95,12 +122,12 @@
                     :file-key="entry.key"
                     :hash="entry.coverHash"
                   >
-                    <SvgIcon name="page" :size="view === 'grid' ? 48 : 20" />
+                    <SvgIcon name="page" :size="fileIconSize" />
                   </DocumentCover>
                   <SvgIcon
                     v-else
                     :name="entry.kind === 'document' ? 'page' : 'folder'"
-                    :size="view === 'grid' ? 48 : 20"
+                    :size="fileIconSize"
                   />
                 </span>
                 <span class="file-list__info">
@@ -108,14 +135,33 @@
                   <span v-if="entry.description" class="file-list__description">{{
                     entry.description
                   }}</span>
+                  <span v-if="isMobile" class="file-list__meta">
+                    <span class="file-list__context">{{ entry.typeLabel }}</span>
+                    <template v-if="entry.updated_at">
+                      <span aria-hidden="true">·</span>
+                      <time :datetime="entry.updated_at" :title="formatTime(entry.updated_at)">{{
+                        formatMobileFileTime(entry.updated_at)
+                      }}</time>
+                    </template>
+                  </span>
                 </span>
               </span>
-              <span class="file-list__type">{{ entry.typeLabel }}</span>
-              <time class="file-list__time" :datetime="entry.updated_at || undefined">{{
-                formatTime(entry.updated_at)
-              }}</time>
+              <SvgIcon
+                v-if="isMobile && view === 'list' && entry.location"
+                class="file-list__chevron"
+                name="chevron-right"
+                :size="14"
+                aria-hidden="true"
+              />
+              <template v-if="!isMobile">
+                <span class="file-list__type">{{ entry.typeLabel }}</span>
+                <time class="file-list__time" :datetime="entry.updated_at || undefined">{{
+                  formatTime(entry.updated_at)
+                }}</time>
+              </template>
             </component>
             <button
+              v-if="!isMobile"
               class="file-list__icon-button file-list__menu"
               type="button"
               :aria-label="entry.name + '的更多操作'"
@@ -151,7 +197,7 @@
         </nav>
       </template>
     </section>
-    <footer class="file-list__footer" role="status">
+    <footer v-if="!isMobile" class="file-list__footer" role="status">
       {{ loading ? loadingLabel : error ? errorTitle : `${total} 项` }}
     </footer>
     <VoexContextMenu
@@ -168,7 +214,7 @@
 </template>
 
 <script setup lang="ts" generic="T extends FileListEntry">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, useSlots, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import DocumentCover from './DocumentCover.vue';
 import SvgIcon from '@/components/SvgIcon.vue';
@@ -177,7 +223,8 @@ import {
   type ContextMenuItem,
   type ContextMenuOption,
 } from '@/plugins/context-menu';
-import { formatTime } from '@/utils/workspace';
+import { formatMobileFileTime, formatTime } from '@/utils/workspace';
+import { isMobile } from '@/utils/platform';
 import type { FileListEntry } from './types';
 
 const props = withDefaults(
@@ -227,13 +274,25 @@ const route = useRoute();
 const contentElement = ref<HTMLElement>();
 let refreshTrigger: HTMLElement | null = null;
 let refreshLocation = '';
-const view = ref<'grid' | 'list'>('grid');
+const viewPreferenceKey = isMobile ? 'voex-mobile-view' : 'voex-desktop-view';
+const view = ref<'grid' | 'list'>(isMobile ? 'list' : 'grid');
+const slots = useSlots();
+const featuredEntry = computed(() =>
+  isMobile && slots['mobile-feature'] && props.entries[0]?.location ? props.entries[0] : undefined
+);
+const listedEntries = computed(() =>
+  featuredEntry.value ? props.entries.slice(1) : props.entries
+);
+const fileIconSize = computed(() =>
+  view.value === 'grid' ? (isMobile ? 34 : 48) : isMobile ? 24 : 20
+);
 const viewModes = [
   { value: 'grid', label: '网格布局' },
   { value: 'list', label: '列表布局' },
 ] as const;
 try {
-  if (localStorage.getItem('voex-desktop-view') === 'list') view.value = 'list';
+  const saved = localStorage.getItem(viewPreferenceKey);
+  if (saved === 'grid' || saved === 'list') view.value = saved;
 } catch {
   /* Browsing remains available when storage is restricted. 存储受限时仍可继续浏览。 */
 }
@@ -255,7 +314,7 @@ const menuItems = computed(() => (contextEntry.value ? props.menu(contextEntry.v
 function setView(value: 'grid' | 'list') {
   view.value = value;
   try {
-    localStorage.setItem('voex-desktop-view', value);
+    localStorage.setItem(viewPreferenceKey, value);
   } catch {
     /* Keep the in-memory preference. 保留内存中的偏好设置。 */
   }
@@ -273,7 +332,7 @@ function isMenuOpen(entry: T) {
   );
 }
 function openMenu(event: MouseEvent | KeyboardEvent, entry: T, dropdown = false) {
-  if (props.loading || props.busy) return;
+  if (isMobile || props.loading || props.busy) return;
   const row = event.currentTarget as HTMLElement;
   if (
     dropdown &&
@@ -327,6 +386,13 @@ watch(
   () => {
     menuOpen.value = false;
   }
+);
+watch(
+  () => props.page,
+  () => {
+    if (isMobile) contentElement.value?.scrollIntoView({ block: 'start' });
+  },
+  { flush: 'post' }
 );
 defineExpose({ focusEntry });
 
@@ -492,7 +558,9 @@ watch(
       right 8px
   &__heading
     display grid
-    grid-template-columns minmax(0, 1fr) 64px 144px 28px
+    grid-template-columns minmax(0, 1fr) 64px 144px
+    grid-auto-flow column
+    grid-auto-columns 28px
     gap 16px
     align-items center
     min-height 32px
@@ -509,7 +577,9 @@ watch(
       border-radius 3px
     .file-list__entry
       display grid
-      grid-template-columns minmax(0, 1fr) 28px
+      grid-template-columns minmax(0, 1fr)
+      grid-auto-flow column
+      grid-auto-columns 28px
       align-items center
       gap 16px
       padding 0 12px
@@ -595,7 +665,7 @@ watch(
   .file-list__content
     padding 16px 12px 24px
   .file-list__heading
-    grid-template-columns minmax(0, 1fr) 130px 28px
+    grid-template-columns minmax(0, 1fr) 130px
   .file-list__entries--list .file-list__link
     grid-template-columns minmax(0, 1fr) 130px
   .file-list__entries--list .file-list__type, .file-list__heading .file-list__type
@@ -606,11 +676,206 @@ watch(
     .file-list__time
       white-space normal
   .file-list__heading
-    grid-template-columns minmax(0, 1fr) 28px
+    grid-template-columns minmax(0, 1fr)
   .file-list__entries--list .file-list__link
     grid-template-columns minmax(0, 1fr)
   .file-list__entries--list .file-list__time, .file-list__heading .file-list__time
     display none
+.file-list--mobile
+  display block
+  container-type normal
+
+  .file-list__toolbar
+    align-items center
+    min-height 48px
+    gap 8px
+    padding 0 var(--mobile-inset, 20px) 8px
+
+  .file-list__navigation
+    display flex
+    align-items center
+    min-height 0
+
+  .file-list__count
+    color var(--color-text-tertiary)
+    font-size 13px
+
+  .file-list__tools
+    gap 4px
+
+  .file-list__tool
+    width 44px
+    height 44px
+    border 0
+    border-radius 12px
+    background transparent
+    color var(--color-text-secondary)
+
+    &:active:not(:disabled)
+      background var(--color-bg-quaternary)
+
+  .file-list__content
+    overflow visible
+    padding 0 var(--mobile-inset, 20px) 28px
+    scrollbar-gutter auto
+
+  .file-list__entries
+    gap 0
+
+  .file-list__link
+    width 100%
+    -webkit-touch-callout none
+    touch-action manipulation
+
+  .file-list__icon
+    position relative
+    overflow hidden
+    border-radius 10px
+    background unquote('color-mix(in srgb, var(--color-accent) 12%, var(--color-bg-panel))')
+    color var(--color-link-primary)
+
+  .file-list__icon:not(.file-list__icon--file)
+    background unquote('color-mix(in srgb, var(--color-blue) 12%, var(--color-bg-panel))')
+    color var(--color-blue)
+
+  .file-list__icon :deep(.document-cover)
+    border-radius inherit
+
+  .file-list__name
+    display -webkit-box
+    -webkit-box-orient vertical
+    -webkit-line-clamp 2
+    white-space normal
+    overflow-wrap anywhere
+    font-size 16px
+    font-weight 600
+    line-height 1.4
+
+  .file-list__description
+    display -webkit-box
+    -webkit-box-orient vertical
+    -webkit-line-clamp 2
+    overflow hidden
+    margin-top 4px
+    color var(--color-text-secondary)
+    font-size 13px
+    line-height 1.45
+
+  .file-list__meta
+    display flex
+    align-items baseline
+    min-width 0
+    gap 6px
+    margin-top 4px
+    color var(--color-text-tertiary)
+    font-size 13px
+    line-height 1.4
+
+    time
+      flex-shrink 0
+
+  .file-list__context
+    min-width 0
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+
+  .file-list__chevron
+    flex-shrink 0
+    color var(--color-text-tertiary)
+
+  .file-list__entries--list
+    .file-list__entry
+      display block
+      padding 0
+      border 0
+      min-height 0
+      &:hover
+        background transparent
+      & + .file-list__entry::before
+        content ''
+        display block
+        height 1px
+        margin-inline-start 60px
+        background var(--color-border-translucent)
+
+    .file-list__link
+      display flex
+      justify-content space-between
+      align-items center
+      min-height 76px
+      padding 10px 0
+      gap 10px
+      border-radius 8px
+
+    .file-list__identity
+      flex 1
+      min-width 0
+      gap 14px
+
+    .file-list__icon
+      width 46px
+      height 50px
+
+    .file-list__info
+      flex 1
+
+  .file-list__entries--grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    grid-auto-rows auto
+    gap 22px 14px
+
+    .file-list__entry
+      border 0
+      border-radius 0
+      background transparent
+
+    .file-list__link
+      border-radius 10px
+
+    .file-list__identity
+      flex none
+      gap 9px
+
+    .file-list__icon
+      flex none
+      width 100%
+      aspect-ratio 1.65
+      border 1px solid var(--color-border-translucent-strong)
+      border-radius 12px
+
+    .file-list__info
+      padding 0 1px
+
+    .file-list__name
+      font-size 15px
+
+    .file-list__meta
+      gap 4px
+      font-size 12px
+
+  .file-list__state
+    min-height 200px
+    padding 32px 16px
+    h2
+      font-size 17px
+      font-weight 600
+    p
+      font-size 14px
+      line-height 1.6
+
+  .file-list__button
+    min-height 44px
+    font-size 14px
+
+  :is(a, button):focus-visible
+    outline 2px solid var(--color-link-primary)
+    outline-offset -2px
+
+  @media (min-width: 680px)
+    .file-list__entries--grid
+      grid-template-columns repeat(auto-fill, minmax(165px, 1fr))
+
 @keyframes file-list-spin
   to
     transform rotate(360deg)

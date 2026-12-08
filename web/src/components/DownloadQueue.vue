@@ -1,114 +1,120 @@
 <template>
   <div
-    ref="root"
     class="download-queue"
-    :class="{ 'download-queue--popover': isPopover }"
+    :class="{ 'download-queue--embedded': embedded }"
     @keydown.esc="onEscape"
   >
     <button
+      v-if="!embedded"
       ref="trigger"
       type="button"
-      :class="isPopover ? 'edit-page__icon-button' : 'download-queue__trigger'"
-      :title="isPopover ? '下载列表' : undefined"
-      :aria-label="isPopover ? '下载列表' : undefined"
+      class="download-queue__trigger"
       :aria-expanded="store.expanded"
       :aria-controls="panelId"
-      @click="toggle"
+      @click="store.expanded = !store.expanded"
     >
-      <SvgIcon :name="isPopover ? 'inbox' : 'download'" :size="18" />
-      <span v-if="!isPopover">下载</span>
+      <SvgIcon name="download" :size="18" />
+      <span>下载</span>
       <span v-if="store.activeCount" class="download-queue__count">{{ store.activeCount }}</span>
       <SvgIcon
-        v-if="!isPopover"
         name="chevron-right"
         :size="14"
         class="download-queue__chevron"
         :class="{ 'download-queue__chevron--expanded': store.expanded }"
       />
     </button>
-    <Teleport to="body" :disabled="!isPopover">
-      <section
-        v-show="store.expanded"
-        :id="panelId"
-        ref="panel"
-        class="download-queue__panel"
-        :class="{ 'download-queue__panel--popover': isPopover }"
-        :aria-labelledby="titleId"
-        :tabindex="isPopover ? -1 : undefined"
-        @keydown.esc="onEscape"
-      >
-        <header class="download-queue__header">
-          <div>
-            <h2 :id="titleId">下载列表</h2>
-            <p aria-live="polite">{{ summary }}</p>
+    <section
+      v-show="embedded || store.expanded"
+      :id="panelId"
+      ref="panel"
+      class="download-queue__panel"
+      :aria-label="embedded ? '下载列表' : undefined"
+      :aria-labelledby="embedded ? undefined : titleId"
+      tabindex="-1"
+    >
+      <header class="download-queue__header">
+        <div>
+          <h2 v-if="!embedded" :id="titleId">下载列表</h2>
+          <p aria-live="polite">{{ summary }}</p>
+        </div>
+        <button
+          type="button"
+          class="download-queue__action"
+          :disabled="!hasFinished"
+          @click="store.clearFinished"
+        >
+          清除记录
+        </button>
+        <button
+          v-if="!embedded"
+          type="button"
+          class="download-queue__action download-queue__close"
+          aria-label="收起下载列表"
+          title="收起下载列表"
+          @click="close()"
+        >
+          <SvgIcon name="close" :size="16" />
+        </button>
+      </header>
+      <ul v-if="store.items.length" class="download-queue__list" aria-label="下载任务">
+        <li v-for="item in displayedItems" :key="item.id" class="download-queue__item">
+          <div class="download-queue__row">
+            <SvgIcon name="page" :size="18" class="download-queue__file-icon" />
+            <span class="download-queue__name">{{ item.name }}</span>
+            <button
+              v-if="item.status === 'queued' || item.status === 'downloading'"
+              type="button"
+              class="download-queue__action"
+              :aria-label="'中止下载：' + item.name"
+              @click="cancel(item.id)"
+            >
+              中止
+            </button>
+            <button
+              v-else-if="
+                (item.status === 'failed' || item.status === 'canceled') &&
+                retryFiles.has(item.hash)
+              "
+              type="button"
+              class="download-queue__action"
+              :aria-label="'重新下载 ' + item.name"
+              @click="retry(item)"
+            >
+              重试
+            </button>
           </div>
-          <button
-            type="button"
-            class="download-queue__action"
-            :disabled="!hasFinished"
-            @click="store.clearFinished"
-          >
-            清除记录
-          </button>
-          <button
-            type="button"
-            class="download-queue__action download-queue__close"
-            aria-label="收起下载列表"
-            title="收起下载列表"
-            @click="close()"
-          >
-            <SvgIcon name="close" :size="16" />
-          </button>
-        </header>
-        <ul v-if="store.items.length" class="download-queue__list" aria-label="下载任务">
-          <li v-for="item in displayedItems" :key="item.id" class="download-queue__item">
-            <div class="download-queue__row">
-              <SvgIcon name="page" :size="18" class="download-queue__file-icon" />
-              <span class="download-queue__name">{{ item.name }}</span>
-              <button
-                v-if="item.status === 'queued' || item.status === 'downloading'"
-                type="button"
-                class="download-queue__action"
-                :aria-label="'中止下载：' + item.name"
-                @click="cancel(item.id)"
-              >
-                中止
-              </button>
-            </div>
-            <div class="download-queue__details">
-              <span
-                class="download-queue__status"
-                :class="{ 'download-queue__status--failed': item.status === 'failed' }"
-                aria-live="polite"
-                >{{ statusText[item.status] }}</span
-              >
-              <span v-if="item.status === 'downloading'" class="download-queue__bytes">
-                {{ formatBytes(item.loaded) }}
-                <template v-if="item.total !== null">
-                  / {{ formatBytes(item.total) }} · {{ percent(item) }}%
-                </template>
-              </span>
-            </div>
-            <progress
-              v-if="item.status === 'downloading'"
-              class="download-queue__progress"
-              :value="item.total === null ? undefined : percent(item)"
-              max="100"
-              :aria-label="item.name + '下载进度'"
-            />
-            <p v-if="item.error" class="download-queue__error">{{ item.error }}</p>
-          </li>
-        </ul>
-        <p v-else class="download-queue__empty">暂无下载任务<br />点击附件的下载按钮开始</p>
-      </section>
-    </Teleport>
+          <div class="download-queue__details">
+            <span
+              class="download-queue__status"
+              :class="{ 'download-queue__status--failed': item.status === 'failed' }"
+              aria-live="polite"
+              >{{ statusText[item.status] }}</span
+            >
+            <span v-if="item.status === 'downloading'" class="download-queue__bytes">
+              {{ formatBytes(item.loaded) }}
+              <template v-if="item.total !== null">
+                / {{ formatBytes(item.total) }} · {{ percent(item) }}%
+              </template>
+            </span>
+          </div>
+          <progress
+            v-if="item.status === 'downloading'"
+            class="download-queue__progress"
+            :value="item.total === null ? undefined : percent(item)"
+            max="100"
+            :aria-label="item.name + '下载进度'"
+          />
+          <p v-if="item.error" class="download-queue__error">{{ item.error }}</p>
+        </li>
+      </ul>
+      <p v-else class="download-queue__empty">暂无下载任务<br />点击附件的下载按钮开始</p>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { flip, offset, shift, size } from '@floating-ui/dom';
-import { useFloating } from '@/composables/useFloating';
+import { computed, nextTick, ref, useId } from 'vue';
+import type { FileInfo } from '@/service/api/document-api';
 import SvgIcon from '@/components/SvgIcon.vue';
 import {
   isDownloadActive,
@@ -117,18 +123,15 @@ import {
   type DownloadStatus,
 } from '@/stores/download';
 
-const props = withDefaults(defineProps<{ variant?: 'inline' | 'popover' }>(), {
-  variant: 'inline',
-});
-const isPopover = computed(() => props.variant === 'popover');
+const props = defineProps<{ embedded?: boolean; attachments?: FileInfo[] }>();
+const emit = defineEmits<{ retry: [file: FileInfo] }>();
 const id = useId();
 const panelId = id + '-download-panel';
 const titleId = id + '-download-title';
-const root = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
-const floating = useFloating();
 const store = useDownloadStore();
 const trigger = ref<HTMLButtonElement>();
+const retryFiles = computed(() => new Map(props.attachments?.map((file) => [file.hash, file])));
 const displayedItems = computed(() => [
   ...store.items.filter(isDownloadActive),
   ...store.items.filter((item) => !isDownloadActive(item)).reverse(),
@@ -158,74 +161,24 @@ function percent(item: DownloadItem) {
   return item.total ? Math.min(100, Math.floor((item.loaded / item.total) * 100)) : 0;
 }
 
-async function toggle() {
-  if (store.expanded) {
-    close();
-    return;
-  }
-  store.expanded = true;
-  await nextTick();
-  if (isPopover.value) panel.value?.focus({ preventScroll: true });
-}
-
-function close(restoreFocus = true) {
+function close() {
   store.expanded = false;
-  if (restoreFocus) trigger.value?.focus({ preventScroll: true });
+  trigger.value?.focus({ preventScroll: true });
 }
-
-function syncPopover() {
-  if (!isPopover.value || !store.expanded || !trigger.value || !panel.value) {
-    floating.hide();
-    return;
-  }
-  floating.init(trigger.value, panel.value, {
-    strategy: 'fixed',
-    placement: 'right-start',
-    middleware: [
-      offset(12),
-      flip({ padding: 12 }),
-      shift({ padding: 12 }),
-      size({
-        padding: 12,
-        apply({ availableHeight, elements }) {
-          elements.floating.style.maxHeight = Math.max(0, Math.min(420, availableHeight)) + 'px';
-        },
-      }),
-    ],
-  });
-  floating.show();
-}
-
-function onOutsidePointer(event: PointerEvent) {
-  if (!isPopover.value || !store.expanded || !(event.target instanceof Node)) return;
-  if (!root.value?.contains(event.target) && !panel.value?.contains(event.target)) close(false);
-}
-
-function onDocumentKeydown(event: KeyboardEvent) {
-  if (isPopover.value && event.key === 'Escape') onEscape(event);
-}
-
-watch(() => [store.expanded, isPopover.value], syncPopover, { flush: 'post' });
-onMounted(() => {
-  if (!isPopover.value) return;
-  document.addEventListener('pointerdown', onOutsidePointer);
-  document.addEventListener('keydown', onDocumentKeydown);
-  syncPopover();
-});
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onOutsidePointer);
-  document.removeEventListener('keydown', onDocumentKeydown);
-  if (isPopover.value) store.expanded = false;
-});
 
 async function cancel(id: number) {
   store.cancel(id);
   await nextTick();
-  trigger.value?.focus();
+  (props.embedded ? panel.value : trigger.value)?.focus({ preventScroll: true });
+}
+
+function retry(item: DownloadItem) {
+  const file = retryFiles.value.get(item.hash);
+  if (file) emit('retry', file);
 }
 
 function onEscape(event: KeyboardEvent) {
-  if (!store.expanded || event.defaultPrevented || event.isComposing) return;
+  if (props.embedded || !store.expanded || event.defaultPrevented || event.isComposing) return;
   event.preventDefault();
   event.stopPropagation();
   close();
@@ -376,54 +329,23 @@ function onEscape(event: KeyboardEvent) {
     text-align center
 
 
-  &--popover
-    position relative
-    overflow visible
+  &--embedded
+    flex 1
+    min-height 0
     border 0
 
-    .download-queue__count
-      position absolute
-      top -4px
-      right -6px
-      min-width 18px
-      padding 0 4px
-      border-radius 9px
-      font-size 10px
-      line-height 18px
-      pointer-events none
-
-  &__panel--popover
-    position fixed
-    z-index 200
-    width unquote('min(360px, calc(100vw - 88px))')
-    max-height unquote('min(420px, calc(100dvh - 24px))')
-    border 0
-    border-radius var(--border-radius-container)
-    background var(--color-bg-secondary)
-    box-shadow var(--shadow-medium)
-    color var(--color-text-primary)
-    font-size 13px
-    line-height 1.5
-
-
-    .download-queue__header
+    .download-queue__panel
+      flex 1
+      max-height none
       border 0
-      align-items flex-start
+      background transparent
 
     .download-queue__list
       flex 1
       max-height none
-      padding 0 8px 8px
-
-    .download-queue__item
-      border 0
-      border-radius var(--border-radius-item-m)
-      background var(--color-bg-translucent)
-
-      & + .download-queue__item
-        margin-top 8px
+      padding-bottom env(safe-area-inset-bottom)
 
 @media print
-  .download-queue, .download-queue__panel--popover
+  .download-queue
     display none
 </style>

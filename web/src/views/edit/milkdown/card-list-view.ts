@@ -1,4 +1,5 @@
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
+import { isMobile } from '@/utils/platform';
 import { closeHistory } from '@milkdown/kit/prose/history';
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
@@ -58,7 +59,7 @@ export function createCardListView(
   let destroyed = false;
   let watching = false;
   let positionFrame = 0;
-  const canEdit = () => !destroyed && !view.isDestroyed && !options.readonly();
+  const canEdit = () => !isMobile && !destroyed && !view.isDestroyed && !options.readonly();
   const dom = doc.createElement('section');
   dom.className = 'milkdown-cards';
   dom.dataset.type = CARD_LIST;
@@ -454,7 +455,7 @@ export function createCardItemView(
   let source: string | undefined;
   let loadVersion = 0;
   let operation = 0;
-  const canEdit = () => !destroyed && !view.isDestroyed && !options.readonly();
+  const canEdit = () => !isMobile && !destroyed && !view.isDestroyed && !options.readonly();
   const dom = doc.createElement('div');
   dom.className = 'milkdown-card';
   dom.dataset.type = CARD_ITEM;
@@ -463,6 +464,11 @@ export function createCardItemView(
   media.contentEditable = 'false';
   const image = doc.createElement('img');
   image.className = 'milkdown-card__image';
+  if (isMobile) {
+    image.tabIndex = 0;
+    image.setAttribute('role', 'button');
+    image.setAttribute('aria-haspopup', 'dialog');
+  }
   image.draggable = false;
   image.ondragstart = (event) => {
     event.stopPropagation();

@@ -29,16 +29,28 @@
 
 <script setup lang="ts">
 import { VoexModal } from '@/plugins/voex-modal';
-import { FileViewer } from '@file-viewer/vue3';
+import { FileViewer, type FileViewerOptions } from '@file-viewer/vue3';
 import officePreset from '@file-viewer/preset-standard';
-const options = {
-  preset: officePreset,
+import { isMobile } from '@/utils/platform';
+
+const preset: typeof officePreset = isMobile
+  ? {
+      id: 'voex-image-preview',
+      renderers: officePreset.renderers.filter((renderer) =>
+        renderer.definitions?.some((definition) => definition.id === 'image')
+      ),
+    }
+  : officePreset;
+const options: FileViewerOptions = {
+  preset,
   rendererMode: 'replace',
   theme: 'light',
   styleIsolation: 'shadow',
   ui: { surfaceBackground: 'transparent' },
-  toolbar: { position: 'bottom-right' },
-} as const;
+  toolbar: isMobile
+    ? { position: 'bottom-right', download: false, print: false, exportHtml: false, theme: false }
+    : { position: 'bottom-right' },
+};
 defineProps<{ file: File }>();
 const emit = defineEmits<{ close: [] }>();
 </script>

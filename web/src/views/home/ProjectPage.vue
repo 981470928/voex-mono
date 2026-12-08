@@ -1,6 +1,29 @@
 <template>
-  <main class="desktop">
-    <header class="desktop__toolbar">
+  <main class="desktop" :class="{ 'desktop--mobile': isMobile }">
+    <header v-if="isMobile" class="desktop__mobile-header">
+      <RouterLink
+        class="desktop__back"
+        :to="mobileParent.location"
+        :aria-label="`返回${mobileParent.label}`"
+      >
+        <SvgIcon class="desktop__back-icon" name="chevron-right" :size="16" aria-hidden="true" />
+        <span>{{ mobileParent.label }}</span>
+      </RouterLink>
+      <div class="desktop__heading-row">
+        <h1 class="desktop__title" :title="title">{{ title }}</h1>
+        <button
+          v-if="canWrite"
+          class="desktop__mobile-create"
+          type="button"
+          :disabled="loading || busy || creating"
+          @click="folderKey ? createFile() : createDirectory()"
+        >
+          <SvgIcon name="add" :size="16" aria-hidden="true" />
+          {{ folderKey ? '创建文件' : '创建文件夹' }}
+        </button>
+      </div>
+    </header>
+    <header v-else class="desktop__toolbar">
       <nav class="desktop__breadcrumbs" aria-label="目录路径">
         <template v-if="folderKey">
           <RouterLink
@@ -45,7 +68,7 @@
       @page="setPage"
       @action="selectEntryMenu"
     >
-      <template v-if="canWrite" #navigation>
+      <template v-if="!isMobile && canWrite" #navigation>
         <div class="desktop__file-actions">
           <button
             class="desktop__button"
@@ -66,14 +89,14 @@
           </button>
         </div>
       </template>
-      <template #error-actions>
+      <template v-if="!isMobile" #error-actions>
         <RouterLink
           class="desktop__button"
           :to="folderKey ? desktopLocation(projectKey) : desktopLocation()"
           >{{ folderKey ? '返回项目' : '返回最近文件' }}</RouterLink
         >
       </template>
-      <template v-if="canWrite" #empty-actions>
+      <template v-if="!isMobile && canWrite" #empty-actions>
         <button
           v-if="folderKey"
           class="desktop__button"
@@ -113,6 +136,7 @@ import type { FileListEntry } from '@/components/files/types';
 import { usePermissionStore, type ResourcePermissions } from '@/stores/permission';
 import { desktopLocation as workspaceLocation } from '@/utils/workspace';
 import { errorMessage } from '@/utils/error';
+import { isMobile } from '@/utils/platform';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialog } from '@/composables/useDialog';
 import { useCreateDocument } from '@/composables/useCreateDocument';
@@ -152,7 +176,7 @@ const { confirm } = useConfirm();
 const { creating, openCreateDocument } = useCreateDocument();
 const tree = ref<ProjectTree | null>(null);
 useDialog(ModalType.PROJECT_PRIVILEGES_DIALOG, {
-  visible: () => privilegesOpen.value && !!tree.value,
+  visible: () => !isMobile && privilegesOpen.value && !!tree.value,
   props: () => ({ project: tree.value!.project, onSaved: permissionsSaved }),
   onClose: () => {
     privilegesOpen.value = false;
@@ -192,6 +216,22 @@ const projectName = computed(() => tree.value?.project.name || '项目');
 const title = computed(() =>
   folderKey.value ? currentFolder.value?.name || '文件夹' : projectName.value
 );
+const mobileParent = computed(() => {
+  const teamKey =
+    tree.value?.project.team_key ??
+    currentTeam.value?.team_key ??
+    (typeof route.query.team_key === 'string' ? route.query.team_key : undefined);
+  if (folderKey.value && projectKey.value) {
+    const parent = tree.value?.folders.find(
+      (folder) => folder.folder_key === currentFolder.value?.parent_key
+    );
+    return {
+      label: parent?.name || projectName.value,
+      location: workspaceLocation(projectKey.value, parent?.folder_key, teamKey),
+    };
+  }
+  return { label: '项目列表', location: { name: 'mobile-projects', query: { team_key: teamKey } } };
+});
 const canWrite = computed(() => !error.value && permission.folder(tree.value?.project).write);
 const importOpen = ref(false);
 const importTarget = ref({ projectKey: '', folderKey: '', name: '' });
@@ -586,4 +626,80 @@ onBeforeUnmount(() => {
 .desktop__button:disabled
   cursor not-allowed
   opacity .4
+
+.desktop--mobile
+  display block
+  height auto
+  min-height 100%
+  overflow visible
+  container-type normal
+
+.desktop__mobile-header
+  padding 0 var(--mobile-inset, 20px) 10px
+
+.desktop__back
+  display inline-flex
+  align-items center
+  gap 2px
+  max-width 100%
+  min-height 44px
+  color var(--color-link-primary)
+  font-size 15px
+  font-weight 550
+  text-decoration none
+
+  span
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+
+.desktop__back-icon
+  flex none
+  transform rotate(180deg)
+
+.desktop__heading-row
+  display flex
+  justify-content space-between
+  align-items center
+  gap 12px
+  min-height 44px
+
+.desktop__title
+  display -webkit-box
+  min-width 0
+  margin 0
+  overflow hidden
+  overflow-wrap anywhere
+  -webkit-line-clamp 2
+  -webkit-box-orient vertical
+  color var(--color-text-primary)
+  font-size 32px
+  font-weight 680
+  line-height 1.2
+  letter-spacing -.03em
+
+.desktop__mobile-create
+  display inline-flex
+  flex none
+  align-items center
+  justify-content center
+  gap 4px
+  min-height 44px
+  padding 0 12px
+  border 0
+  border-radius 14px
+  background var(--color-accent-tint)
+  color var(--color-link-primary)
+  font-size 14px
+  font-weight 600
+  line-height 1.2
+  white-space nowrap
+  cursor pointer
+
+  &:active:not(:disabled)
+    background var(--color-bg-tertiary)
+
+  &:disabled
+    opacity .45
+    cursor not-allowed
 </style>

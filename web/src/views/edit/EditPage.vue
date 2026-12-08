@@ -4,195 +4,239 @@
     class="edit-page"
     :class="{ 'edit-page--mobile': isMobile, 'edit-page--zen': zenMode }"
   >
-    <nav
-      class="edit-page__rail"
-      :class="{ 'edit-page__rail--loading': !workspaceReady }"
-      :inert="!workspaceReady || zenTransitioning"
-      :aria-hidden="!workspaceReady"
-      aria-label="编辑页操作"
+    <MobileEditorHeader
+      ref="mobileHeader"
+      :title="documentTitle"
+      :home="homeLocation"
+      :download-count="downloadStore.activeCount"
+      @rename="activeDoc && handleRenameDoc(activeDoc)"
     >
-      <div
-        v-show="!zenMode"
-        class="edit-page__rail-actions"
-        :inert="zenMode"
-        :aria-hidden="zenMode"
+      <template v-if="documentReady || collaborationStatus" #presence>
+        <div class="mobile-editor-menu__presence">
+          <span
+            class="mobile-editor-menu__sync"
+            :class="{ 'mobile-editor-menu__sync--pending': !collaborationConnected }"
+          >
+            <SvgIcon name="cloud" :size="16" aria-hidden="true" />
+            {{ collaborationStatus || (collaborationConnected ? '协同已连接' : '协同连接中') }}
+          </span>
+          <CollaborationUsers
+            v-if="collaborationManaged && collaborationUsers.length"
+            :users="collaborationUsers"
+          />
+        </div>
+      </template>
+      <nav
+        :class="{
+          'edit-page__rail': !isMobile,
+          'edit-page__rail--loading': !isMobile && !actionsVisible,
+        }"
+        :inert="!isMobile && (!actionsVisible || zenTransitioning)"
+        :aria-hidden="!isMobile && !actionsVisible"
+        aria-label="编辑页操作"
       >
-        <button
-          ref="aiPanelButton"
-          type="button"
-          class="edit-page__icon-button"
-          title="AI（A）"
-          aria-label="AI"
-          aria-keyshortcuts="A"
-          :aria-expanded="activePanel === 'ai'"
-          aria-controls="editor-side-panel"
-          :disabled="!documentReady"
-          @click="togglePanel('ai', $event)"
+        <div
+          v-show="!zenMode"
+          class="edit-page__rail-actions"
+          :inert="zenMode"
+          :aria-hidden="zenMode"
         >
-          <SvgIcon name="ai" :size="20" />
-        </button>
+          <button
+            v-if="!isMobile"
+            ref="aiPanelButton"
+            type="button"
+            class="edit-page__icon-button"
+            title="AI（A）"
+            aria-label="AI"
+            aria-keyshortcuts="A"
+            :aria-expanded="activePanel === 'ai'"
+            aria-controls="editor-side-panel"
+            :disabled="!documentReady"
+            @click="togglePanel('ai', $event)"
+          >
+            <SvgIcon name="ai" :size="20" />
+          </button>
+          <button
+            ref="fileListButton"
+            type="button"
+            class="edit-page__icon-button"
+            :title="projectTree || loading ? '项目列表（L）' : '当前文件未授权访问项目目录'"
+            :disabled="!projectTree && !loading"
+            :aria-label="isMobile ? '项目目录' : '项目列表'"
+            aria-keyshortcuts="L"
+            :aria-expanded="activePanel === 'projects'"
+            aria-controls="editor-side-panel"
+            @click="togglePanel('projects', $event)"
+          >
+            <SvgIcon name="folder" :size="20" /><span v-if="isMobile">项目目录</span>
+          </button>
+          <button
+            v-if="!isMobile"
+            ref="zenEntryButton"
+            type="button"
+            class="edit-page__icon-button"
+            title="进入 Zen 模式（Z）"
+            aria-label="进入 Zen 模式"
+            aria-keyshortcuts="Z"
+            :disabled="!documentReady || zenTransitioning || userConfig.loading"
+            @click="toggleZenMode"
+          >
+            <SvgIcon name="zen" :size="20" />
+          </button>
+          <button
+            v-if="!isMobile"
+            type="button"
+            class="edit-page__icon-button"
+            :title="canExport ? '导出' : '导出（需要登录并拥有文档写权限）'"
+            aria-label="导出"
+            :disabled="!documentReady || busy || !canExport"
+            @click="handleExportDocument"
+          >
+            <SvgIcon name="download" :size="18" />
+          </button>
+          <button
+            type="button"
+            class="edit-page__icon-button"
+            :title="canShare ? '分享' : '分享（需要文件编辑权限）'"
+            aria-label="分享"
+            :disabled="!documentReady || !canShare || busy"
+            @click="showShare = true"
+          >
+            <SvgIcon name="share" :size="18" /><span v-if="isMobile">分享</span>
+          </button>
+          <button
+            v-if="!isMobile"
+            type="button"
+            class="edit-page__icon-button"
+            title="查找与替换（Ctrl + F）"
+            aria-label="查找与替换"
+            aria-keyshortcuts="Control+F"
+            :disabled="!documentReady"
+            @click="editorRef?.openSearch()"
+          >
+            <SvgIcon name="search" :size="18" />
+          </button>
+          <button
+            v-if="!isMobile"
+            ref="commentButton"
+            type="button"
+            class="edit-page__icon-button"
+            title="段落评论"
+            aria-label="段落评论"
+            :aria-expanded="activePanel === 'comments'"
+            aria-controls="editor-side-panel"
+            :disabled="!documentReady"
+            @mousedown.prevent
+            @click="togglePanel('comments', $event)"
+          >
+            <SvgIcon name="chat-line" :size="18" />
+          </button>
+          <button
+            v-if="!isMobile"
+            ref="historyListButton"
+            type="button"
+            class="edit-page__icon-button"
+            title="历史版本"
+            aria-label="历史版本"
+            :aria-expanded="activePanel === 'history'"
+            aria-controls="editor-side-panel"
+            :disabled="!documentReady"
+            @click="togglePanel('history', $event)"
+          >
+            <SvgIcon name="clock-outline" :size="18" />
+          </button>
+          <button
+            ref="attachmentListButton"
+            type="button"
+            class="edit-page__icon-button edit-page__icon-button--attachments"
+            title="附件与下载（F）"
+            :aria-label="
+              downloadStore.activeCount
+                ? `附件与下载，${downloadStore.activeCount} 个下载中`
+                : '附件与下载'
+            "
+            aria-keyshortcuts="F"
+            :aria-expanded="activePanel === 'attachments'"
+            aria-controls="editor-side-panel"
+            :disabled="!documentReady && !downloadStore.items.length"
+            @click="togglePanel('attachments', $event)"
+          >
+            <SvgIcon name="attachment" :size="20" /><span v-if="isMobile">附件与下载</span>
+            <span
+              v-if="downloadStore.activeCount"
+              class="edit-page__download-count"
+              aria-hidden="true"
+            >
+              {{ downloadStore.activeCount }}
+            </span>
+          </button>
+          <EditorSettings v-if="!isMobile" />
+          <button
+            type="button"
+            class="edit-page__icon-button"
+            role="switch"
+            aria-label="明亮主题"
+            :aria-checked="theme.resolved === 'light'"
+            :title="theme.resolved === 'dark' ? '切换到明亮主题' : '切换到暗色主题'"
+            @click="theme.toggle()"
+          >
+            <SvgIcon :name="theme.resolved === 'dark' ? 'sun' : 'moon'" :size="20" />
+            <template v-if="isMobile">
+              <span>明亮主题</span><span class="mobile-editor-menu__switch" aria-hidden="true" />
+            </template>
+          </button>
+          <button
+            v-if="showDebugTools"
+            ref="debugToolButton"
+            type="button"
+            class="edit-page__icon-button"
+            :title="exportingSchema ? '正在读取已保存的文档数据' : 'debugTool'"
+            aria-label="debugTool"
+            aria-haspopup="menu"
+            :aria-expanded="debugMenuOpen"
+            :aria-busy="exportingSchema"
+            :disabled="exportingSchema || !documentReady"
+            @click="toggleDebugMenu"
+            @keydown.down.prevent="toggleDebugMenu"
+          >
+            <SvgIcon name="bug" :size="18" />
+          </button>
+          <RouterLink
+            v-if="!isElectron"
+            :to="homeLocation"
+            class="edit-page__icon-button"
+            title="返回主页"
+            :aria-label="isMobile ? '返回工作台' : '返回主页'"
+          >
+            <SvgIcon name="home" :size="18" /><span v-if="isMobile">返回工作台</span>
+          </RouterLink>
+        </div>
         <button
-          ref="fileListButton"
+          v-if="!isMobile && zenMode"
+          ref="zenExitButton"
           type="button"
           class="edit-page__icon-button"
-          :title="projectTree || loading ? '项目列表（L）' : '当前文件未授权访问项目目录'"
-          :disabled="!projectTree && !loading"
-          aria-label="项目列表"
-          aria-keyshortcuts="L"
-          :aria-expanded="activePanel === 'projects'"
-          aria-controls="editor-side-panel"
-          @click="togglePanel('projects', $event)"
-        >
-          <SvgIcon name="folder" :size="20" />
-        </button>
-        <button
-          ref="zenEntryButton"
-          type="button"
-          class="edit-page__icon-button"
-          title="进入 Zen 模式（Z）"
-          aria-label="进入 Zen 模式"
+          title="退出 Zen 模式（Z）"
+          aria-label="退出 Zen 模式"
           aria-keyshortcuts="Z"
-          :disabled="!documentReady || zenTransitioning || userConfig.loading"
+          :disabled="zenTransitioning"
           @click="toggleZenMode"
         >
-          <SvgIcon name="zen" :size="20" />
+          <SvgIcon name="close" :size="18" />
         </button>
-        <button
-          type="button"
-          class="edit-page__icon-button"
-          :title="canExport ? '导出' : '导出（需要登录并拥有文档写权限）'"
-          aria-label="导出"
-          :disabled="!documentReady || busy || !canExport"
-          @click="handleExportDocument"
-        >
-          <SvgIcon name="download" :size="18" />
-        </button>
-        <button
-          type="button"
-          class="edit-page__icon-button"
-          :title="canShare ? '分享' : '分享（需要文件编辑权限）'"
-          aria-label="分享"
-          :disabled="!documentReady || !canShare || busy"
-          @click="showShare = true"
-        >
-          <SvgIcon name="share" :size="18" />
-        </button>
-        <button
-          type="button"
-          class="edit-page__icon-button"
-          title="查找与替换（Ctrl + F）"
-          aria-label="查找与替换"
-          aria-keyshortcuts="Control+F"
-          :disabled="!documentReady"
-          @click="editorRef?.openSearch()"
-        >
-          <SvgIcon name="search" :size="18" />
-        </button>
-        <button
-          ref="commentButton"
-          type="button"
-          class="edit-page__icon-button"
-          title="段落评论"
-          aria-label="段落评论"
-          :aria-expanded="activePanel === 'comments'"
-          aria-controls="editor-side-panel"
-          :disabled="!documentReady"
-          @mousedown.prevent
-          @click="togglePanel('comments', $event)"
-        >
-          <SvgIcon name="chat-line" :size="18" />
-        </button>
-        <button
-          ref="historyListButton"
-          type="button"
-          class="edit-page__icon-button"
-          title="历史版本"
-          aria-label="历史版本"
-          :aria-expanded="activePanel === 'history'"
-          aria-controls="editor-side-panel"
-          :disabled="!documentReady"
-          @click="togglePanel('history', $event)"
-        >
-          <SvgIcon name="clock-outline" :size="18" />
-        </button>
-        <button
-          ref="attachmentListButton"
-          type="button"
-          class="edit-page__icon-button"
-          title="附件（F）"
-          aria-label="附件"
-          aria-keyshortcuts="F"
-          :aria-expanded="activePanel === 'attachments'"
-          aria-controls="editor-side-panel"
-          :disabled="!documentReady"
-          @click="togglePanel('attachments', $event)"
-        >
-          <SvgIcon name="attachment" :size="20" />
-        </button>
-        <DownloadQueue variant="popover" />
-        <EditorSettings />
-        <button
-          type="button"
-          class="edit-page__icon-button"
-          role="switch"
-          aria-label="明亮主题"
-          :aria-checked="theme.resolved === 'light'"
-          :title="theme.resolved === 'dark' ? '切换到明亮主题' : '切换到暗色主题'"
-          @click="theme.toggle()"
-        >
-          <SvgIcon :name="theme.resolved === 'dark' ? 'sun' : 'moon'" :size="20" />
-        </button>
-        <button
-          v-if="isDev"
-          ref="debugToolButton"
-          type="button"
-          class="edit-page__icon-button"
-          :title="exportingSchema ? '正在读取已保存的文档数据' : 'debugTool'"
-          aria-label="debugTool"
-          aria-haspopup="menu"
-          :aria-expanded="debugMenuOpen"
-          :aria-busy="exportingSchema"
-          :disabled="exportingSchema || !documentReady"
-          @click="toggleDebugMenu"
-          @keydown.down.prevent="toggleDebugMenu"
-        >
-          <SvgIcon name="bug" :size="18" />
-        </button>
-        <RouterLink
-          v-if="!isElectron"
-          :to="desktopLocation(undefined, undefined, projectTree?.project.team_key)"
-          class="edit-page__icon-button"
-          title="返回主页"
-          aria-label="返回主页"
-        >
-          <SvgIcon name="home" :size="18" />
-        </RouterLink>
-      </div>
-      <button
-        v-show="zenMode"
-        ref="zenExitButton"
-        type="button"
-        class="edit-page__icon-button"
-        title="退出 Zen 模式（Z）"
-        aria-label="退出 Zen 模式"
-        aria-keyshortcuts="Z"
-        :disabled="zenTransitioning"
-        @click="toggleZenMode"
-      >
-        <SvgIcon name="close" :size="18" />
-      </button>
-    </nav>
+      </nav>
+    </MobileEditorHeader>
 
     <!-- Center: Editor 中间：编辑器 -->
     <main class="edit-page__center" :inert="zenTransitioning">
-      <div class="edit-page__header">
+      <div v-if="!isMobile" class="edit-page__header">
         <div class="edit-page__heading">
           <span
             class="edit-page__title"
             :title="activeDoc?.file_name"
             @dblclick="activeDoc && handleRenameDoc(activeDoc)"
           >
-            {{ activeDoc?.file_name || (documentLoading ? '正在加载文档…' : '请选择文档') }}
+            {{ documentTitle }}
           </span>
           <span
             v-if="documentReady"
@@ -271,14 +315,15 @@
               :upload-attachments="triggerFileUpload"
               :import-images="importImages"
               :load-image="loadImage"
-              :on-preview-attachment="handlePreviewAttachment"
+              :on-preview-attachment="handlePreview"
+              :on-download-attachment="handleDownload"
               :readonly="!documentReady || !canWrite || aiBusy"
               :loading="!documentReady"
               :show-toolbar="workspaceReady && !isMobile && !zenMode"
               floating-navigation
               :show-outline="showOutline"
               :show-minimap="userConfig.showMinimap && !zenMode"
-              :code-mirror-enabled="userConfig.codeMirrorEnabled"
+              :code-mirror-enabled="!isMobile && userConfig.codeMirrorEnabled"
               :comment-threads="commentThreads"
               :selected-comment="activePanel === 'comments' ? selectedComment : ''"
               @comment-new="startComment"
@@ -380,7 +425,7 @@
             <AttachmentPanel
               v-show="activePanel === 'attachments'"
               :mobile="isMobile"
-              :can-upload="canWrite && !busy"
+              :can-upload="documentReady && canWrite && !busy"
               :attachments="attachments"
               :uploading-files="uploadingFiles"
               :active-doc-key="activeDocKey"
@@ -388,14 +433,14 @@
               @close="closePanel"
               @upload="triggerFileUpload"
               @update:is-dragging="isDragging = $event"
-              @download="handleAttachmentDownload"
+              @download="handleDownload"
               @delete="handleDeleteAttachment"
               @insert="handleInsertAttachment"
-              @preview="handlePreviewAttachment"
+              @preview="handlePreview"
               @drop="handleDrop"
             />
             <DocumentComments
-              v-if="documentReady && authUser"
+              v-if="!isMobile && documentReady && authUser"
               v-show="activePanel === 'comments'"
               ref="commentsPanel"
               :key="activeDocKey"
@@ -413,6 +458,7 @@
               @close="closePanel"
             />
             <HistoryPanel
+              v-if="!isMobile"
               v-show="activePanel === 'history'"
               :document-key="activeDocKey"
               :can-write="canWrite"
@@ -422,7 +468,7 @@
               :ensure-saved="ensureSaved"
               :attachments="attachments"
               :load-image="loadImage"
-              :on-preview-attachment="handlePreviewAttachment"
+              :on-preview-attachment="handlePreview"
               @close="closePanel"
               @restored="handleHistoryRestored"
             />
@@ -431,7 +477,7 @@
       </Transition>
     </VoexDrawer>
     <VoexContextMenu
-      v-if="isDev"
+      v-if="showDebugTools"
       v-model="debugMenuOpen"
       :items="debugMenuItems"
       :x="debugMenuPosition.x"
@@ -450,8 +496,8 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue';
 import type { FileCapabilities } from '@/agent/editor-tools';
 import SvgIcon from '@/components/SvgIcon.vue';
 import VoexDrawer from '@/components/VoexDrawer.vue';
-import DownloadQueue from '@/components/DownloadQueue.vue';
 import EditorSettings from '@/views/edit/EditorSettings.vue';
+import MobileEditorHeader from './MobileEditorHeader.vue';
 import CollaborationUsers from '@/views/edit/CollaborationUsers.vue';
 import HistoryPanel from '@/views/edit/HistoryPanel.vue';
 import DocumentComments from './DocumentComments.vue';
@@ -499,7 +545,7 @@ onBeforeUnmount(() => {
     void document.exitFullscreen().catch(() => undefined);
 });
 const theme = useThemeStore();
-const isDev = import.meta.env.DEV;
+const showDebugTools = import.meta.env.DEV && !isMobile;
 const debugToolButton = ref<HTMLButtonElement | null>(null);
 const debugMenuOpen = ref(false);
 const debugMenuPosition = ref({ x: 0, y: 0 });
@@ -513,6 +559,7 @@ const selectedComment = ref('');
 const draftComment = shallowRef<CommentAnchor | null>(null);
 const route = useRoute();
 const shortcutScope = ref<HTMLElement | null>(null);
+const mobileHeader = ref<InstanceType<typeof MobileEditorHeader>>();
 const aiPanelButton = ref<HTMLButtonElement | null>(null);
 const fileListButton = ref<HTMLButtonElement | null>(null);
 const attachmentListButton = ref<HTMLButtonElement | null>(null);
@@ -535,10 +582,12 @@ const panelTitle = computed(() =>
     : activePanel.value === 'comments'
       ? '段落评论'
       : activePanel.value === 'projects'
-        ? '项目列表'
+        ? isMobile
+          ? '项目目录'
+          : '项目列表'
         : activePanel.value === 'history'
           ? '历史版本'
-          : '附件'
+          : '附件与下载'
 );
 const showShare = ref(false);
 const showDraft = ref(false);
@@ -557,11 +606,14 @@ async function togglePanel(panel: EditorPanel, event: MouseEvent) {
 
 async function openPanel(panel: EditorPanel, trigger: HTMLButtonElement | null) {
   if (activePanel.value === panel || !trigger || trigger.disabled) return;
-  if (!documentReady.value && panel !== 'projects') return;
-  const focusTarget = zenMode.value ? zenExitButton.value : trigger;
+  if (!documentReady.value && panel !== 'projects') {
+    if (panel !== 'attachments' || !downloadStore.items.length) return;
+    downloadStore.expanded = true;
+  }
   panelTrigger.value = trigger;
-  focusTarget?.focus({ preventScroll: true });
-  downloadStore.expanded = false;
+  if (isMobile) mobileHeader.value?.closeMenu();
+  else (zenMode.value ? zenExitButton.value : trigger)?.focus({ preventScroll: true });
+  if (panel !== 'attachments') downloadStore.expanded = false;
   activePanel.value = panel;
   await nextTick();
   if (!isMobile && !panelOpening.value) sidePanel.value?.focus({ preventScroll: true });
@@ -578,7 +630,6 @@ async function handlePanelOpened() {
     !isMobile &&
     documentReady.value &&
     activePanel.value &&
-    !downloadStore.expanded &&
     document.activeElement === (zenMode.value ? zenExitButton.value : panelTrigger.value)
   )
     sidePanel.value?.focus({ preventScroll: true });
@@ -586,6 +637,7 @@ async function handlePanelOpened() {
 
 function closePanel() {
   activePanel.value = null;
+  downloadStore.expanded = false;
   if (!isMobile)
     void nextTick(() =>
       (zenMode.value ? zenExitButton.value : panelTrigger.value)?.focus({ preventScroll: true })
@@ -683,7 +735,7 @@ async function toggleZenMode() {
 }
 
 function handlePanelEscape(event: KeyboardEvent) {
-  if (isMobile || downloadStore.expanded || event.defaultPrevented || event.isComposing) return;
+  if (isMobile || event.defaultPrevented || event.isComposing) return;
   event.preventDefault();
   event.stopPropagation();
   closePanel();
@@ -759,6 +811,7 @@ function handleHistoryRestored() {
 }
 
 const workspaceReady = ref(false);
+const actionsVisible = computed(() => workspaceReady.value || downloadStore.items.length > 0);
 const displayedDocument = shallowRef<{
   document: DocumentInfo;
   collaboration: typeof collaborationBinding.value;
@@ -816,12 +869,13 @@ const { generating: generatingCover, generateNow: generateCover } = useDocumentC
 );
 
 function openComment(id: string) {
+  if (isMobile) return;
   selectedComment.value = id;
   void openPanel('comments', commentButton.value);
 }
 
 function startComment() {
-  if (!canWrite.value || !documentReady.value || !editorRef.value) return;
+  if (isMobile || !canWrite.value || !documentReady.value || !editorRef.value) return;
   try {
     draftComment.value = editorRef.value.captureCommentAnchor();
     selectedComment.value = '';
@@ -848,9 +902,26 @@ watch(
   { immediate: true, flush: 'post' }
 );
 
-const panelReady = computed(() => documentReady.value || activePanel.value === 'projects');
+const panelReady = computed(
+  () =>
+    documentReady.value || activePanel.value === 'projects' || activePanel.value === 'attachments'
+);
+watch(
+  () => downloadStore.expanded,
+  (expanded) => {
+    if (expanded && activePanel.value !== 'attachments')
+      void openPanel('attachments', attachmentListButton.value);
+  },
+  { flush: 'post' }
+);
 const documentLoading = computed(
   () => !pageLoadError.value && (loading.value || (!!activeDocKey.value && !editorReady.value))
+);
+const documentTitle = computed(
+  () => activeDoc.value?.file_name || (documentLoading.value ? '正在加载文档…' : '请选择文档')
+);
+const homeLocation = computed(() =>
+  desktopLocation(undefined, undefined, projectTree.value?.project.team_key)
 );
 onErrorCaptured(() => {
   if (!activeDocKey.value || editorReady.value) return;
@@ -861,18 +932,17 @@ watch(
   documentReady,
   (ready) => {
     if (ready) workspaceReady.value = true;
-    else downloadStore.expanded = false;
   },
   { flush: 'sync' }
 );
 
 useKeyboardShortcuts({
   scope: shortcutScope,
-  enabled: () => workspaceReady.value,
+  enabled: () => actionsVisible.value,
   shortcuts: [
     {
       key: 'a',
-      enabled: () => documentReady.value,
+      enabled: () => !isMobile && documentReady.value,
       run: () => void openPanel('ai', aiPanelButton.value),
     },
     {
@@ -883,12 +953,14 @@ useKeyboardShortcuts({
     {
       key: 'z',
       enabled: () =>
-        !zenTransitioning.value && (zenMode.value || (documentReady.value && !userConfig.loading)),
+        !isMobile &&
+        !zenTransitioning.value &&
+        (zenMode.value || (documentReady.value && !userConfig.loading)),
       run: () => void toggleZenMode(),
     },
     {
       key: 'f',
-      enabled: () => documentReady.value,
+      enabled: () => documentReady.value || downloadStore.items.length > 0,
       run: () => void openPanel('attachments', attachmentListButton.value),
     },
   ],
@@ -962,7 +1034,7 @@ useDialog(ModalType.LOCAL_DRAFT_DIALOG, {
 });
 watch(activeDocKey, () => {
   editorLoadError.value = '';
-  if (isMobile && activePanel.value !== 'projects') activePanel.value = null;
+  if (isMobile && activePanel.value === 'attachments' && !downloadStore.expanded) closePanel();
   showShare.value = false;
   showDraft.value = false;
   debugMenuOpen.value = false;
@@ -970,21 +1042,15 @@ watch(activeDocKey, () => {
   showExport.value = false;
 });
 
-onBeforeUnmount(cancelSchemaExport);
-
-function handleAttachmentDownload(file: FileInfo) {
-  if (isMobile) closePanel();
-  handleDownload(file);
-}
+onBeforeUnmount(() => {
+  downloadStore.expanded = false;
+  cancelSchemaExport();
+});
 
 function handleInsertAttachment(file: FileInfo) {
   if (!canWrite.value) return;
   editorRef.value?.insertAttachment(file);
   if (isMobile) closePanel();
-}
-
-function handlePreviewAttachment(file: FileInfo) {
-  void handlePreview(file);
 }
 
 function sanitizeExportName(name: string) {
@@ -994,7 +1060,11 @@ function sanitizeExportName(name: string) {
 }
 
 function toggleDebugMenu(event: MouseEvent | KeyboardEvent) {
-  if (!isDev || !debugToolButton.value || (event instanceof KeyboardEvent && event.isComposing))
+  if (
+    !showDebugTools ||
+    !debugToolButton.value ||
+    (event instanceof KeyboardEvent && event.isComposing)
+  )
     return;
   const rect = debugToolButton.value.getBoundingClientRect();
   debugMenuPosition.value = { x: rect.right + 8, y: rect.top };
@@ -1008,7 +1078,7 @@ function cancelSchemaExport() {
 }
 
 async function handleDebugAction(item: ContextMenuOption) {
-  if (!isDev || item.disabled) return;
+  if (!showDebugTools || item.disabled) return;
   if (item.value === 'generate-cover') {
     if (!documentReady.value || !canWrite.value || aiBusy.value || busy.value) return;
     try {
@@ -1258,22 +1328,29 @@ function handleExportDocument() {
       opacity .5
       cursor not-allowed
 
+  &__icon-button--attachments
+    position relative
+
+  &__download-count
+    position absolute
+    top 0
+    right -3px
+    min-width 16px
+    padding 0 3px
+    border-radius 8px
+    background var(--color-brand-bg)
+    color var(--color-brand-text)
+    font-size 10px
+    line-height 16px
+    text-align center
+
   &--mobile
+    flex-direction column
+
     .edit-page__center
       --edit-content-gutter: 16px
-
-    .edit-page__header
-      height auto
-      min-height 56px
-      padding 6px var(--edit-content-gutter)
-      padding-top unquote('max(6px, env(safe-area-inset-top))')
-      padding-left unquote('max(var(--edit-content-gutter), env(safe-area-inset-left))')
-      padding-right unquote('max(var(--edit-content-gutter), env(safe-area-inset-right))')
-      gap 6px
-      line-height 1.4
-
-    .edit-page__heading
-      gap 4px
+      --edit-canvas-inset: 0px
+      min-height 0
 
     .edit-page__icon-button
       width 44px
@@ -1498,4 +1575,6 @@ function handleExportDocument() {
     opacity 1
   50%
     opacity .45
+body:has(.edit-page--mobile) #__vue-devtools-container__
+  display none
 </style>

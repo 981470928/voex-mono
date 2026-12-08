@@ -21,6 +21,7 @@ import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 
 import { canInsertFootnote } from './editor-footnotes';
+import { isMobile } from '@/utils/platform';
 import { CARD_LIST, CARD_ITEM, CARD_TEXT, type CardLayout } from './card-list-model';
 
 export interface EditorAction {
@@ -152,7 +153,7 @@ function createSlashActions(
     hint,
   });
 
-  return [
+  const basicActions = [
     action(
       {
         ...commandAction('paragraph', '正文', 'T', () => turnIntoTextCommand.key),
@@ -219,6 +220,10 @@ function createSlashActions(
       'code codeblock dmk',
       '``` 空格'
     ),
+  ];
+  if (isMobile) return basicActions;
+  return [
+    ...basicActions,
     action(
       commandAction('table', '表格', '▦', () => insertTableCommand.key, { row: 3, col: 3 }),
       'table grid bg',
@@ -404,6 +409,7 @@ export function createEditorInteractions(options: EditorInteractionOptions): {
       }));
       ctx.set(tooltip.key, {
         view: (view) => {
+          if (isMobile) return {};
           const element = createPopover(view, 'milkdown-editor__format', '选区格式');
           element.setAttribute('role', 'toolbar');
           const actions = createFormattingActions(options.onLink);
@@ -841,6 +847,7 @@ export function createEditorInteractions(options: EditorInteractionOptions): {
 
       ctx.set(block.key, {
         view: (view) => {
+          if (isMobile) return {};
           const element = createPopover(view, 'milkdown-editor__block', '块操作');
           element.setAttribute('role', 'group');
           const handle = createButton(

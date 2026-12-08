@@ -1,3 +1,4 @@
+import { isMobile } from '@/utils/platform';
 import { parserCtx } from '@milkdown/kit/core';
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, type SelectionBookmark } from '@milkdown/kit/prose/state';
@@ -8,6 +9,15 @@ export const FILE_UPLOAD_MESSAGE = '请通过添加附件上传文件';
 
 export function hasOtherFiles(files: FileList | undefined): boolean {
   return !!files && Array.from(files).some((file) => !file.type.startsWith('image/'));
+}
+
+function withoutImages(fragment: Fragment): Fragment {
+  const nodes: ProseMirrorNode[] = [];
+  fragment.forEach((node) => {
+    if (node.type.name !== 'image')
+      nodes.push(node.content.size ? node.copy(withoutImages(node.content)) : node);
+  });
+  return Fragment.fromArray(nodes);
 }
 
 export interface PasteContext {
@@ -112,14 +122,6 @@ export function createEditorPaste(options: {
                 event.clipboardData?.getData('text/plain') ||
                 event.clipboardData?.getData('text/html')
               ) {
-                const withoutImages = (fragment: Fragment): Fragment => {
-                  const nodes: ProseMirrorNode[] = [];
-                  fragment.forEach((node) => {
-                    if (node.type.name !== 'image')
-                      nodes.push(node.content.size ? node.copy(withoutImages(node.content)) : node);
-                  });
-                  return Fragment.fromArray(nodes);
-                };
                 const slice = new Slice(
                   withoutImages(originalSlice.content),
                   originalSlice.openStart,
@@ -140,6 +142,22 @@ export function createEditorPaste(options: {
               } catch {
                 // 非法 Markdown 保留给原有纯文本粘贴流程。
               }
+            }
+            if (isMobile) {
+              const content = withoutImages(slice.content);
+              if (!content.eq(slice.content) || data?.files.length) {
+                // 保留混合粘贴的文字，单独粘贴图片时保留原选区。
+                let hasContent = false;
+                content.descendants((node) => {
+                  if (node.isLeaf) hasContent = true;
+                });
+                if (hasContent) {
+                  const filtered = new Slice(content, slice.openStart, slice.openEnd);
+                  view.dispatch(view.state.tr.replaceSelection(filtered).scrollIntoView());
+                }
+                return true;
+              }
+              return false;
             }
             const id = ++nextId;
             const current = epoch;

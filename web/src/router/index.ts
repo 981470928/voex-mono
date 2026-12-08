@@ -9,7 +9,7 @@ import {
   sessionInitialized,
 } from '@/service/auth-session';
 import { refreshSession } from '@/service/api/https';
-import { isElectron } from '@/utils/platform';
+import { isElectron, isMobile } from '@/utils/platform';
 import { safeReturnPath } from '@/utils/auth';
 
 const base = import.meta.env.BASE_URL;
@@ -75,6 +75,15 @@ const router = createRouter({
           component: () => import('@/views/home/InboxPage.vue'),
         },
         { path: 'trash', name: 'trash', component: () => import('@/views/home/TrashPage.vue') },
+        ...(isMobile
+          ? [
+              {
+                path: 'projects',
+                name: 'mobile-projects',
+                component: () => import('@/views/home/MobileProjectsPage.vue'),
+              },
+            ]
+          : []),
         {
           path: 'project/:projectId/:folderId?',
           name: 'project',
@@ -107,6 +116,9 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to, from) => {
+  if (isMobile && (to.name === 'teams' || to.name === 'inbox' || to.name === 'trash')) {
+    return { name: 'recent', query: { team_key: to.query.team_key }, replace: true };
+  }
   // Resolve old share editor URLs once, then use the account's document permissions.
   // 仅解析一次旧分享编辑器 URL，之后使用账号的文档权限。
   if (to.name === 'edit' && to.query.access === 'share' && to.hash) {

@@ -6,6 +6,8 @@ import { closeHistory } from '@milkdown/kit/prose/history';
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
 import { $node, $view } from '@milkdown/kit/utils';
 import type { FileInfo } from '@/service/api/document-api';
+import { canPreviewAttachment } from '@/stores/previewer';
+import { isMobile } from '@/utils/platform';
 import { attachmentMediaKind, type AttachmentMediaOptions } from './attachment-media';
 import { createResizableMediaView } from './media-resize';
 import { parseWidth } from '@voex/editor-schema/images';
@@ -40,8 +42,9 @@ function createAttachmentIcon(): SVGSVGElement {
 
 function createAttachmentNodeView(
   initialNode: ProseMirrorNode,
-  isAvailable: (hash: string) => boolean,
-  onPreview: (file: Pick<FileInfo, 'hash' | 'name' | 'mime'>) => void,
+  getFile: (hash: string) => FileInfo | undefined,
+  onPreview: ((file: FileInfo) => void) | undefined,
+  onDownload: ((file: FileInfo) => void) | undefined,
   refreshers: Set<() => void>,
   mediaOptions: AttachmentMediaOptions & { onExpand?: () => void },
   imageOptions?: {
@@ -76,7 +79,6 @@ function createAttachmentNodeView(
   const preview = document.createElement('button');
   preview.className = 'milkdown-attachment__preview';
   preview.type = 'button';
-  preview.textContent = '预览';
   preview.contentEditable = 'false';
   preview.setAttribute('contenteditable', 'false');
 
@@ -84,8 +86,10 @@ function createAttachmentNodeView(
   preview.onclick = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    const attrs = getNodeAttrs(node);
-    if (attrs.hash) onPreview({ hash: attrs.hash, name: attrs.name, mime: attrs.mime });
+    const file = getFile(getNodeAttrs(node).hash);
+    if (!file) return;
+    if (canPreviewAttachment(file.mime, file.name)) onPreview?.(file);
+    else onDownload?.(file);
   };
 
   // 阻止 pointerdown 事件传播到 ProseMirror
@@ -102,7 +106,7 @@ function createAttachmentNodeView(
   image.onclick = (event) => {
     event.preventDefault();
     event.stopPropagation();
-    if (mediaOptions.readonly()) return;
+    if (isMobile || mediaOptions.readonly()) return;
     if (attachmentMediaKind(String(node.attrs.mime))) mediaOptions.onExpand?.();
     else if (imageOptions && !imageOptions.readonly()) imageOptions.onImage();
   };
@@ -111,20 +115,25 @@ function createAttachmentNodeView(
 
   const refresh = () => {
     const attrs = getNodeAttrs(node);
-    const available = isAvailable(attrs.hash);
+    const file = getFile(attrs.hash);
+    const available = !!file;
+    const previewable = file && canPreviewAttachment(file.mime, file.name);
+    const action = previewable ? '预览' : '下载';
     const kind = attachmentMediaKind(attrs.mime);
     image.textContent =
       kind === 'video' ? '显示为视频' : kind === 'audio' ? '显示为音频' : '显示为图片';
     name.textContent = attrs.name || '未命名附件';
     name.title = attrs.name || '未命名附件';
     meta.textContent = attrs.mime || '未知类型';
-    preview.hidden = !available;
+    preview.textContent = action;
+    preview.hidden = !available || !(previewable ? onPreview : onDownload);
     image.hidden =
+      isMobile ||
       !available ||
       mediaOptions.readonly() ||
       (!kind && (!attrs.mime.startsWith('image/') || !imageOptions));
-    preview.title = `预览 ${attrs.name || '未命名附件'}`;
-    preview.setAttribute('aria-label', `预览 ${attrs.name || '未命名附件'}`);
+    preview.title = `${action} ${attrs.name || '未命名附件'}`;
+    preview.setAttribute('aria-label', preview.title);
     unavailable.hidden = available;
     dom.classList.toggle('milkdown-attachment--unavailable', !available);
     dom.setAttribute(
@@ -139,7 +148,7 @@ function createAttachmentNodeView(
   return {
     dom,
     update(nextNode) {
-      if (nextNode.type !== node.type || isExpandedMedia(nextNode)) return false;
+      if (nextNode.type !== node.type || (!isMobile && isExpandedMedia(nextNode))) return false;
       node = nextNode;
       refresh();
       return true;
@@ -251,8 +260,9 @@ export interface AttachmentExtension {
 }
 
 export function createAttachmentExtension(
-  isAvailable: (hash: string) => boolean,
-  onPreview: (file: Pick<FileInfo, 'hash' | 'name' | 'mime'>) => void,
+  getFile: (hash: string) => FileInfo | undefined,
+  onPreview: ((file: FileInfo) => void) | undefined,
+  onDownload: ((file: FileInfo) => void) | undefined,
   mediaOptions: AttachmentMediaOptions,
   imageOptions?: {
     readonly: () => boolean;
@@ -263,12 +273,20 @@ export function createAttachmentExtension(
   const { remarkAttachmentPlugin, attachmentNode } = createAttachmentSchema();
 
   const attachmentView = $view(attachmentNode, () => (node, view, getPos) => {
-    if (isExpandedMedia(node))
-      return createResizableMediaView(node, view, getPos, isAvailable, mediaOptions, refreshers);
+    if (!isMobile && isExpandedMedia(node))
+      return createResizableMediaView(
+        node,
+        view,
+        getPos,
+        (hash) => !!getFile(hash),
+        mediaOptions,
+        refreshers
+      );
     return createAttachmentNodeView(
       node,
-      isAvailable,
+      getFile,
       onPreview,
+      onDownload,
       refreshers,
       {
         ...mediaOptions,

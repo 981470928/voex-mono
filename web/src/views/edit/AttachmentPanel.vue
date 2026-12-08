@@ -1,117 +1,189 @@
 <template>
   <aside
     class="attachment-panel"
-    :class="{ 'attachment-panel--drag-over': isDragging, 'attachment-panel--mobile': mobile }"
-    @dragover.prevent="emit('update:isDragging', true)"
+    :class="{
+      'attachment-panel--drag-over': canManage && !downloads.expanded && isDragging,
+      'attachment-panel--mobile': mobile,
+    }"
+    @dragover.prevent="canManage && !downloads.expanded && emit('update:isDragging', true)"
     @dragleave.prevent="emit('update:isDragging', false)"
-    @drop.prevent="emit('drop', $event)"
+    @drop.prevent="onDrop"
   >
     <div v-if="!mobile" class="attachment-panel__header">
       <h2 class="attachment-panel__title">
         <SvgIcon name="attachment" size="18px" />
-        附件
+        附件与下载
       </h2>
-      <span v-if="attachments.length" class="attachment-panel__badge">
-        {{ attachments.length }}
-      </span>
       <button
         type="button"
         class="edit-page__icon-button"
-        title="关闭附件"
-        aria-label="关闭附件"
+        title="关闭附件与下载"
+        aria-label="关闭附件与下载"
         @click="emit('close')"
       >
         <SvgIcon name="close" :size="18" />
       </button>
     </div>
-    <div class="attachment-panel__list">
-      <div v-if="!activeDocKey" class="attachment-panel__empty">请先选择文档</div>
-      <div
-        v-else-if="attachments.length === 0 && pendingUploads.length === 0"
-        class="attachment-panel__empty attachment-panel__empty--drop-hint"
-      >
-        <SvgIcon name="cloud-upload" size="40px" class="attachment-panel__empty-icon" />
-        <p>{{ canUpload ? '点击下方「添加附件」或拖放文件到此处' : '暂无附件' }}</p>
-      </div>
-      <div v-for="file in attachments" :key="file.hash" class="attachment-panel__item">
-        <button
-          class="attachment-panel__insert"
-          type="button"
-          :title="`插入附件 ${file.name}`"
-          :disabled="!canUpload"
-          @click.stop="emit('insert', file)"
-        >
-          <span class="attachment-panel__icon">
-            <SvgIcon name="page" size="18px" />
-          </span>
-          <span class="attachment-panel__info">
-            <span class="attachment-panel__name" :title="file.name">{{ file.name }}</span>
-            <span class="attachment-panel__meta">{{ file.mime }}</span>
-          </span>
-        </button>
-        <button
-          class="attachment-panel__download"
-          type="button"
-          :title="`预览 ${file.name}`"
-          @click.stop="emit('preview', file)"
-        >
-          <SvgIcon name="eye" size="16px" />
-        </button>
-        <button
-          class="attachment-panel__download"
-          type="button"
-          :title="`下载 ${file.name}`"
-          @click.stop="emit('download', file)"
-        >
-          <SvgIcon name="download" size="16px" />
-        </button>
-        <button
-          class="attachment-panel__delete"
-          type="button"
-          :title="`删除 ${file.name}`"
-          :disabled="!canUpload"
-          @click.stop="emit('delete', file)"
-        >
-          <SvgIcon name="trash" size="16px" />
-        </button>
-      </div>
-      <div
-        v-for="item in pendingUploads"
-        :key="item.name"
-        class="attachment-panel__item attachment-panel__item--uploading"
-      >
-        <div class="attachment-panel__icon">
-          <SvgIcon name="loading" class="attachment-panel__spinner" size="18px" />
-        </div>
-        <div class="attachment-panel__info">
-          <span class="attachment-panel__name" :title="item.name">{{ item.name }}</span>
-          <div class="attachment-panel__progress">
-            <div
-              class="attachment-panel__progress-bar"
-              :style="{ width: item.progress + '%' }"
-            ></div>
-          </div>
-          <span class="attachment-panel__meta">{{ item.progress }}%</span>
-        </div>
-      </div>
-    </div>
-    <footer class="attachment-panel__footer">
+    <div
+      class="attachment-panel__tabs"
+      role="tablist"
+      aria-label="附件与下载"
+      @keydown.left.prevent="selectTab(!downloads.expanded)"
+      @keydown.right.prevent="selectTab(!downloads.expanded)"
+      @keydown.home.prevent="selectTab(false)"
+      @keydown.end.prevent="selectTab(true)"
+    >
       <button
+        :id="id + '-files-tab'"
+        ref="filesTab"
         type="button"
-        class="attachment-panel__upload"
-        :disabled="!canUpload || !activeDocKey"
-        @click="emit('upload')"
+        role="tab"
+        :aria-selected="!downloads.expanded"
+        :aria-controls="id + '-files'"
+        :tabindex="downloads.expanded ? -1 : 0"
+        @click="selectTab(false)"
       >
-        <SvgIcon name="cloud-upload" :size="18" />
-        添加附件
+        附件
+        <span v-if="attachments.length" class="attachment-panel__badge">{{
+          attachments.length
+        }}</span>
       </button>
-    </footer>
+      <button
+        :id="id + '-downloads-tab'"
+        ref="downloadsTab"
+        type="button"
+        role="tab"
+        :aria-selected="downloads.expanded"
+        :aria-controls="id + '-downloads'"
+        :tabindex="downloads.expanded ? 0 : -1"
+        @click="selectTab(true)"
+      >
+        下载
+        <span v-if="downloads.activeCount" class="attachment-panel__badge">{{
+          downloads.activeCount
+        }}</span>
+      </button>
+    </div>
+    <div
+      v-show="!downloads.expanded"
+      :id="id + '-files'"
+      class="attachment-panel__content"
+      role="tabpanel"
+      tabindex="0"
+      :aria-labelledby="id + '-files-tab'"
+    >
+      <div class="attachment-panel__list">
+        <div v-if="!activeDocKey" class="attachment-panel__empty">请先选择文档</div>
+        <div
+          v-else-if="attachments.length === 0 && pendingUploads.length === 0"
+          class="attachment-panel__empty attachment-panel__empty--drop-hint"
+        >
+          <SvgIcon
+            :name="canManage ? 'cloud-upload' : 'attachment'"
+            size="40px"
+            class="attachment-panel__empty-icon"
+          />
+          <p>{{ canManage ? '点击下方「添加附件」或拖放文件到此处' : '暂无附件' }}</p>
+        </div>
+        <div v-for="file in attachments" :key="file.hash" class="attachment-panel__item">
+          <component
+            :is="mobile ? 'div' : 'button'"
+            class="attachment-panel__file"
+            :class="{ 'attachment-panel__insert': !mobile }"
+            :type="mobile ? undefined : 'button'"
+            :title="mobile ? undefined : `插入附件 ${file.name}`"
+            :disabled="!mobile && !canUpload ? true : undefined"
+            @click.stop="canManage && emit('insert', file)"
+          >
+            <span class="attachment-panel__icon">
+              <SvgIcon name="page" size="18px" />
+            </span>
+            <span class="attachment-panel__info">
+              <span class="attachment-panel__name" :title="file.name">{{ file.name }}</span>
+              <span class="attachment-panel__meta">{{ file.mime }}</span>
+            </span>
+          </component>
+          <button
+            v-if="canPreviewAttachment(file.mime, file.name)"
+            class="attachment-panel__download"
+            type="button"
+            :aria-label="`预览 ${file.name}`"
+            :title="`预览 ${file.name}`"
+            @click.stop="emit('preview', file)"
+          >
+            <SvgIcon name="eye" size="16px" />
+          </button>
+          <button
+            class="attachment-panel__download"
+            type="button"
+            :aria-label="`下载 ${file.name}`"
+            :title="`下载 ${file.name}`"
+            @click.stop="startDownload(file)"
+          >
+            <SvgIcon name="download" size="16px" />
+          </button>
+          <button
+            v-if="!mobile"
+            class="attachment-panel__delete"
+            type="button"
+            :title="`删除 ${file.name}`"
+            :disabled="!canUpload"
+            @click.stop="emit('delete', file)"
+          >
+            <SvgIcon name="trash" size="16px" />
+          </button>
+        </div>
+        <div
+          v-for="item in pendingUploads"
+          :key="item.name"
+          class="attachment-panel__item attachment-panel__item--uploading"
+        >
+          <div class="attachment-panel__icon">
+            <SvgIcon name="loading" class="attachment-panel__spinner" size="18px" />
+          </div>
+          <div class="attachment-panel__info">
+            <span class="attachment-panel__name" :title="item.name">{{ item.name }}</span>
+            <div class="attachment-panel__progress">
+              <div
+                class="attachment-panel__progress-bar"
+                :style="{ width: item.progress + '%' }"
+              ></div>
+            </div>
+            <span class="attachment-panel__meta">{{ item.progress }}%</span>
+          </div>
+        </div>
+      </div>
+      <footer v-if="!mobile" class="attachment-panel__footer">
+        <button
+          type="button"
+          class="attachment-panel__upload"
+          :disabled="!canUpload || !activeDocKey"
+          @click="emit('upload')"
+        >
+          <SvgIcon name="cloud-upload" :size="18" />
+          添加附件
+        </button>
+      </footer>
+    </div>
+    <DownloadQueue
+      v-show="downloads.expanded"
+      :id="id + '-downloads'"
+      embedded
+      role="tabpanel"
+      tabindex="0"
+      :aria-labelledby="id + '-downloads-tab'"
+      :attachments="attachments"
+      @retry="startDownload"
+    />
   </aside>
 </template>
 
 <script setup lang="ts">
 import SvgIcon from '@/components/SvgIcon.vue';
-import { computed } from 'vue';
+import { computed, ref, useId } from 'vue';
+import DownloadQueue from '@/components/DownloadQueue.vue';
+import { useDownloadStore } from '@/stores/download';
+import { canPreviewAttachment } from '@/stores/previewer';
 import type { FileInfo } from '@/service/api/document-api';
 import type { UploadItem } from '@/stores/upload';
 
@@ -134,6 +206,27 @@ const emit = defineEmits<{
   drop: [event: DragEvent];
   'update:isDragging': [value: boolean];
 }>();
+
+const id = useId();
+const downloads = useDownloadStore();
+const filesTab = ref<HTMLButtonElement>();
+const downloadsTab = ref<HTMLButtonElement>();
+const canManage = computed(() => !props.mobile && !!props.canUpload);
+
+function selectTab(showDownloads: boolean) {
+  downloads.expanded = showDownloads;
+  (showDownloads ? downloadsTab.value : filesTab.value)?.focus({ preventScroll: true });
+}
+
+function startDownload(file: FileInfo) {
+  emit('download', file);
+  if (downloads.expanded) downloadsTab.value?.focus({ preventScroll: true });
+}
+
+function onDrop(event: DragEvent) {
+  emit('update:isDragging', false);
+  if (canManage.value && !downloads.expanded) emit('drop', event);
+}
 
 const pendingUploads = computed(() => {
   const names = new Set(props.attachments.map((f) => f.name));
@@ -162,13 +255,12 @@ const pendingUploads = computed(() => {
     flex 1
     border 0
 
-    .attachment-panel__download,
-    .attachment-panel__delete
-      width 40px
-      height 40px
+    .attachment-panel__download
+      width 44px
+      height 44px
 
-    .attachment-panel__insert
-      min-height 40px
+    .attachment-panel__tabs button
+      min-height 44px
 
   &__footer
     flex-shrink 0
@@ -215,6 +307,38 @@ const pendingUploads = computed(() => {
     font-weight 600
     color var(--color-text-primary)
     margin 0
+
+  &__tabs
+    display flex
+    gap 4px
+    flex none
+    margin 4px 12px 0
+    border-bottom 1px solid var(--color-border-primary)
+
+    button
+      display inline-flex
+      align-items center
+      justify-content center
+      gap 6px
+      flex 1
+      min-height 38px
+      padding 4px 8px
+      border 0
+      border-bottom 2px solid transparent
+      background transparent
+      color var(--color-text-secondary)
+      cursor pointer
+
+      &[aria-selected="true"]
+        border-bottom-color var(--color-accent)
+        color var(--color-text-primary)
+        font-weight 600
+
+  &__content
+    display flex
+    flex-direction column
+    flex 1
+    min-height 0
 
   &__badge
     display inline-flex
@@ -271,7 +395,7 @@ const pendingUploads = computed(() => {
       cursor default
       opacity .85
 
-  &__insert
+  &__file
     display flex
     align-items center
     gap 10px
@@ -282,8 +406,10 @@ const pendingUploads = computed(() => {
     border-radius 6px
     background transparent
     color inherit
-    cursor pointer
     text-align left
+
+  &__insert
+    cursor pointer
 
 
   &__icon
@@ -313,6 +439,7 @@ const pendingUploads = computed(() => {
     text-overflow ellipsis
 
   &__meta
+    overflow-wrap anywhere
     font-size 11px
     color var(--color-text-tertiary)
 

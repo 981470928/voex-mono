@@ -1,3 +1,4 @@
+import { isMobile } from '@/utils/platform';
 import { imageSchema } from '@milkdown/kit/preset/commonmark';
 import type { Node as ProseMirrorNode } from '@milkdown/kit/prose/model';
 import { closeHistory } from '@milkdown/kit/prose/history';
@@ -56,12 +57,19 @@ export function createResizableImages(options: {
           maxWidth: number;
         }
       | undefined;
-    const canEdit = () => !disposed && !destroyed && !view.isDestroyed && !options.readonly();
+    const canEdit = () =>
+      !isMobile && !disposed && !destroyed && !view.isDestroyed && !options.readonly();
     const dom = document.createElement('span');
     dom.className = 'milkdown-editor__image';
     dom.contentEditable = 'false';
     const image = document.createElement('img');
     image.className = 'milkdown-editor__image-media';
+    if (isMobile) {
+      image.draggable = false;
+      image.tabIndex = 0;
+      image.setAttribute('role', 'button');
+      image.setAttribute('aria-haspopup', 'dialog');
+    }
     const frame = document.createElement('span');
     frame.className = 'milkdown-editor__image-frame';
     const caption = document.createElement('span');
@@ -269,7 +277,7 @@ export function createResizableImages(options: {
       if (!captionComposing && captionInput.value !== captionText) captionInput.value = captionText;
       if (captionText && !editCaption) image.setAttribute('aria-describedby', caption.id);
       else image.removeAttribute('aria-describedby');
-      image.alt = node.attrs.alt;
+      image.alt = node.attrs.alt || (isMobile ? '预览图片' : '');
       image.title = node.attrs.title;
       const src = safeImageSource(node.attrs.src) ? node.attrs.src : '';
       attachment.hidden = !imageAttachmentHash(src);

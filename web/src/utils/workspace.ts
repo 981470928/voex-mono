@@ -64,3 +64,25 @@ export function formatTime(value: string): string {
     hour12: false,
   }).format(date);
 }
+
+export function formatMobileFileTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const day = date.toDateString();
+  if (day === today.toDateString() || day === yesterday.toDateString()) {
+    const clock = date.toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    return `${day === today.toDateString() ? '今天' : '昨天'} ${clock}`;
+  }
+  return date.toLocaleDateString('zh-CN', {
+    year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
